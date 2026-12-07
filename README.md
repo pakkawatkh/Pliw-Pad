@@ -1,57 +1,34 @@
-# 🖱️ Pliw Click
+# PliwPad
 
-**Middle-Click, Middle-Drag & macOS Liquid Glass Browser Autoscroll**
+Native macOS trackpad and mouse utility adding 4-edge trackpad sliders, multi-finger middle-click and middle-drag, and browser autoscroll.
 
-[![Version](https://img.shields.io/badge/Release-v1.3.4-06b6d4?style=for-the-badge)](https://pakkawatkh.github.io/public/pliw-click/)
-[![Platform](https://img.shields.io/badge/Platform-macOS%2013%2B-lightgrey?style=for-the-badge&logo=apple)](https://github.com/pakkawatkh/Pliw-Click)
-[![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)](LICENSE)
+- **Latest Release:** `v2.0.0`
+- **Download:** [pliw-pad-Installer.dmg (1.8 MB)](https://pakkawatkh.github.io/public/pliw-pad/pliw-pad-Installer.dmg)
+- **Website:** [https://pakkawatkh.github.io/public/pliw-pad/](https://pakkawatkh.github.io/public/pliw-pad/)
+- **Platform:** macOS 13.0+ (Apple Silicon & Intel)
+- **License:** MIT
 
-`Pliw Click` brings Windows-style smooth **Browser Autoscroll** (with a compact `28pt` Apple Liquid Glass 360° orb) plus 2–10 finger Trackpad / Magic Mouse **Middle-Click, Tap & Middle-Drag** to macOS 13.0+.
+## Features
 
-- 🌐 **Live Website & Interactive Preview:** https://pakkawatkh.github.io/public/pliw-click/
-- 📥 **Direct Download (DMG · 2.1 MB):** https://pakkawatkh.github.io/public/pliw-click/pliw-click-Installer.dmg
-- 🗜️ **ZIP Archive (1.8 MB):** https://pakkawatkh.github.io/public/pliw-click/pliw-click.zip
+- **4-Edge Trackpad Sliders:** Turn the left, right, top, and bottom edges of your MacBook trackpad into live sliders with independent 1-finger and 2-finger actions on every edge (up to 8 actions).
+- **Quick Presets & Custom Shortcuts:** Built-in actions for system volume, screen brightness, keyboard backlight, media tracks, zoom, tab switching, mouse side-button Forward/Back (works in IDEs and browsers), or any custom keyboard shortcut pair.
+- **Cursor Lock & Uniform Edge Widths:** Pins the cursor in place while sliding along an edge and compensates for trackpad aspect ratio so all 4 edges have the same physical width, with a live animated preview in Settings.
+- **Multi-Finger Middle-Click & Middle-Drag:** 3-finger (configurable 2–10 fingers) trackpad click or tap for standard middle-click and full middle-drag.
+- **Browser-Only 360° Autoscroll:** Smooth autoscroll on empty webpage areas without hijacking links, tabs, buttons, or non-browser apps.
+- **Bilingual UI & One-Click Updates:** Supports English and Thai with built-in update checking.
 
----
+## Installation
 
-## ✨ Features & Usage Examples
+1. Download `pliw-pad-Installer.dmg` and drag `PliwPad.app` to **Applications**.
+2. If blocked by Gatekeeper, run:
+   ```bash
+   xattr -cr "/Applications/PliwPad.app"
+   ```
+3. Enable **PliwPad** in **System Settings → Privacy & Security → Accessibility**.
 
-- **🫧 Apple Liquid Glass 360° Browser Autoscroll:**
-  - Middle-click (physical mouse or multi-finger Trackpad) on **empty webpage areas** in Chrome, Safari, Brave, Arc, Edge, or Firefox to activate the compact `28pt` frosted-glass orb.
-  - A slender rim-hugging chevron orbits **360°** toward your cursor as you scroll, and disappears cleanly when idle.
-- **🎯 Smart Link, Tab & Non-Browser Protection:**
-  - Automatically detects pointing-hand cursors (`NSCursor.pointingHand`), links (`AXLink`), buttons (`AXButton`), and browser tabs — middle-clicking a link still opens a new tab, and middle-clicking a tab still closes it.
-  - Outside web browsers (VS Code, Figma, Blender, Terminal, Finder), middle-click & middle-drag work 100% natively.
-- **🖐️ 2–10 Finger Trackpad Click, Tap & Full Middle-Drag:**
-  - Configurable 2–10 fingers right from the Menu Bar, optional `N+` fingers, Tap-to-Click, edge **Palm Rejection**, and proper `.otherMouseDragged` support.
-- **🇹🇭 / 🇺🇸 Minimal macOS UI & Floating Update Toast:**
-  - Bilingual English (`en`) & Thai (`th`) interface, native SwiftUI Settings, Launch at Login, and an auto-fading frosted-glass update toast with one-click in-app updates.
-
----
-
-## 🚀 Installation Guide
-
-1. Download **`pliw-click-Installer.dmg`** from the link above and double-click to open it.
-2. Drag **`Pliw Click.app`** into the **Applications** folder.
-3. **First-Time Launch (macOS Gatekeeper):**
-   - Open **System Settings → Privacy & Security → Open Anyway**, **or**
-   - Run in Terminal:
-     ```bash
-     xattr -cr "/Applications/Pliw Click.app"
-     ```
-4. **Accessibility Permission:**
-   - Enable **Pliw Click** in **System Settings → Privacy & Security → Accessibility**.
-
----
-
-## 🛠️ Build & Test from Source
+## Build from Source
 
 ```bash
 swift test
 ./scripts/build_app.sh
-./scripts/create_dmg.sh
 ```
-
-## 📄 License
-
-Open Source — Licensed under the **[MIT License](LICENSE)**. Copyright © 2026 Pakkawat.k.

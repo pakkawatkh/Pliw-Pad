@@ -74,6 +74,10 @@ public struct ConfigSnapshot: Sendable, Equatable {
     public var autoscrollInvertDirection: Bool
     public var ignoredAppBundles: Set<String>
     public var autoscrollIgnoredBundles: Set<String>
+    public var edgeSlidersEnabled: Bool
+    public var edgeZoneWidth: Float
+    public var edgeStepDistance: Float
+    public var edgeBindings: [TrackpadEdge: EdgeBindingConfig]
 
     public init(
         isEnabled: Bool = true,
@@ -92,7 +96,11 @@ public struct ConfigSnapshot: Sendable, Equatable {
         autoscrollHorizontalEnabled: Bool = true,
         autoscrollInvertDirection: Bool = false,
         ignoredAppBundles: Set<String> = [],
-        autoscrollIgnoredBundles: Set<String> = []
+        autoscrollIgnoredBundles: Set<String> = [],
+        edgeSlidersEnabled: Bool = true,
+        edgeZoneWidth: Float = 0.05,
+        edgeStepDistance: Float = 0.055,
+        edgeBindings: [TrackpadEdge: EdgeBindingConfig] = EdgeBindingConfig.defaults
     ) {
         self.isEnabled = isEnabled
         self.minimumFingers = minimumFingers
@@ -111,6 +119,10 @@ public struct ConfigSnapshot: Sendable, Equatable {
         self.autoscrollInvertDirection = autoscrollInvertDirection
         self.ignoredAppBundles = ignoredAppBundles
         self.autoscrollIgnoredBundles = autoscrollIgnoredBundles
+        self.edgeSlidersEnabled = edgeSlidersEnabled
+        self.edgeZoneWidth = edgeZoneWidth
+        self.edgeStepDistance = edgeStepDistance
+        self.edgeBindings = edgeBindings
     }
 }
 
@@ -141,6 +153,10 @@ public final class PliwClickConfig: ObservableObject {
         static let autoscrollInvertDirection = "autoscrollInvertDirection"
         static let ignoredAppBundles = "ignoredAppBundles"
         static let autoscrollIgnoredBundles = "autoscrollIgnoredBundles"
+        static let edgeSlidersEnabled = "edgeSlidersEnabled"
+        static let edgeZoneWidth = "edgeZoneWidth"
+        static let edgeStepDistance = "edgeStepDistance"
+        static let edgeBindings = "edgeBindings"
     }
 
     @Published public var language: AppLanguage { didSet { saveAndSync() } }
@@ -161,6 +177,10 @@ public final class PliwClickConfig: ObservableObject {
     @Published public var autoscrollInvertDirection: Bool { didSet { saveAndSync() } }
     @Published public var ignoredAppBundles: Set<String> { didSet { saveAndSync() } }
     @Published public var autoscrollIgnoredBundles: Set<String> { didSet { saveAndSync() } }
+    @Published public var edgeSlidersEnabled: Bool { didSet { saveAndSync() } }
+    @Published public var edgeZoneWidth: Float { didSet { saveAndSync() } }
+    @Published public var edgeStepDistance: Float { didSet { saveAndSync() } }
+    @Published public var edgeBindings: [TrackpadEdge: EdgeBindingConfig] { didSet { saveAndSync() } }
 
     public var onChange: ((ConfigSnapshot) -> Void)?
 
@@ -199,6 +219,16 @@ public final class PliwClickConfig: ObservableObject {
         let invert = defaults.object(forKey: Keys.autoscrollInvertDirection) as? Bool ?? false
         let ignored = Set(defaults.stringArray(forKey: Keys.ignoredAppBundles) ?? [])
         let autoIgnored = Set(defaults.stringArray(forKey: Keys.autoscrollIgnoredBundles) ?? [])
+        let edgeEnabled = defaults.object(forKey: Keys.edgeSlidersEnabled) as? Bool ?? true
+        let edgeWidth = defaults.object(forKey: Keys.edgeZoneWidth) as? Float ?? 0.05
+        let edgeStep = defaults.object(forKey: Keys.edgeStepDistance) as? Float ?? 0.055
+        var loadedEdgeBindings = EdgeBindingConfig.defaults
+        if let rawData = defaults.data(forKey: Keys.edgeBindings),
+           let decoded = try? JSONDecoder().decode([TrackpadEdge: EdgeBindingConfig].self, from: rawData) {
+            for (edge, cfg) in decoded {
+                loadedEdgeBindings[edge] = cfg
+            }
+        }
 
         self.language = lang
         self.isEnabled = enabled
@@ -218,6 +248,10 @@ public final class PliwClickConfig: ObservableObject {
         self.autoscrollInvertDirection = invert
         self.ignoredAppBundles = ignored
         self.autoscrollIgnoredBundles = autoIgnored
+        self.edgeSlidersEnabled = edgeEnabled
+        self.edgeZoneWidth = edgeWidth
+        self.edgeStepDistance = edgeStep
+        self.edgeBindings = loadedEdgeBindings
 
         self._snapshot = ConfigSnapshot(
             isEnabled: enabled,
@@ -236,7 +270,11 @@ public final class PliwClickConfig: ObservableObject {
             autoscrollHorizontalEnabled: horiz,
             autoscrollInvertDirection: invert,
             ignoredAppBundles: ignored,
-            autoscrollIgnoredBundles: autoIgnored
+            autoscrollIgnoredBundles: autoIgnored,
+            edgeSlidersEnabled: edgeEnabled,
+            edgeZoneWidth: edgeWidth,
+            edgeStepDistance: edgeStep,
+            edgeBindings: loadedEdgeBindings
         )
     }
 
@@ -282,6 +320,20 @@ public final class PliwClickConfig: ObservableObject {
         autoscrollDragThreshold = 8.0
         autoscrollHorizontalEnabled = true
         autoscrollInvertDirection = false
+        edgeSlidersEnabled = true
+        edgeZoneWidth = 0.05
+        edgeStepDistance = 0.055
+        edgeBindings = EdgeBindingConfig.defaults
+    }
+
+    public func binding(for edge: TrackpadEdge) -> EdgeBindingConfig {
+        edgeBindings[edge] ?? EdgeBindingConfig.defaultBinding(for: edge)
+    }
+
+    public func updateBinding(for edge: TrackpadEdge, _ mutate: (inout EdgeBindingConfig) -> Void) {
+        var current = binding(for: edge)
+        mutate(&current)
+        edgeBindings[edge] = current
     }
 
     private func saveAndSync() {
@@ -303,6 +355,12 @@ public final class PliwClickConfig: ObservableObject {
         defaults.set(autoscrollInvertDirection, forKey: Keys.autoscrollInvertDirection)
         defaults.set(Array(ignoredAppBundles).sorted(), forKey: Keys.ignoredAppBundles)
         defaults.set(Array(autoscrollIgnoredBundles).sorted(), forKey: Keys.autoscrollIgnoredBundles)
+        defaults.set(edgeSlidersEnabled, forKey: Keys.edgeSlidersEnabled)
+        defaults.set(edgeZoneWidth, forKey: Keys.edgeZoneWidth)
+        defaults.set(edgeStepDistance, forKey: Keys.edgeStepDistance)
+        if let encoded = try? JSONEncoder().encode(edgeBindings) {
+            defaults.set(encoded, forKey: Keys.edgeBindings)
+        }
 
         let snap = ConfigSnapshot(
             isEnabled: isEnabled,
@@ -321,7 +379,11 @@ public final class PliwClickConfig: ObservableObject {
             autoscrollHorizontalEnabled: autoscrollHorizontalEnabled,
             autoscrollInvertDirection: autoscrollInvertDirection,
             ignoredAppBundles: ignoredAppBundles,
-            autoscrollIgnoredBundles: autoscrollIgnoredBundles
+            autoscrollIgnoredBundles: autoscrollIgnoredBundles,
+            edgeSlidersEnabled: edgeSlidersEnabled,
+            edgeZoneWidth: edgeZoneWidth,
+            edgeStepDistance: edgeStepDistance,
+            edgeBindings: edgeBindings
         )
 
         lock.lock()

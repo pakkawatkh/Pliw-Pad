@@ -136,7 +136,7 @@ struct StatusPopoverView: View {
             }
 
             PlainMenuRow(
-                title: L10n.t("ออกจาก Pliw Click", "Quit Pliw Click", lang: lang),
+                title: L10n.t("ออกจาก PliwPad", "Quit PliwPad", lang: lang),
                 shortcut: "⌘Q"
             ) {
                 onQuit()

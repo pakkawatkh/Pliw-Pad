@@ -73,7 +73,7 @@ private struct UpdateToastView: View {
                         Text(L10n.t("เป็นเวอร์ชันล่าสุดแล้ว", "Up to Date", lang: lang))
                             .font(.system(size: 13, weight: .semibold))
                     }
-                    Text("Pliw Click v\(version)")
+                    Text("PliwPad v\(version)")
                         .font(.system(size: 11.5))
                         .foregroundColor(.secondary)
 
@@ -258,7 +258,7 @@ final class UpdateChecker: ObservableObject {
     @Published var statusMessage: String = ""
     @Published var availableRelease: ReleaseMetadata?
 
-    static let versionURL = URL(string: "https://pakkawatkh.github.io/public/pliw-click/version.json")!
+    static let versionURL = URL(string: "https://pakkawatkh.github.io/public/pliw-pad/version.json")!
 
     private let toast = UpdateToastController()
 
@@ -348,7 +348,7 @@ final class UpdateChecker: ObservableObject {
                 }
 
                 let fm = FileManager.default
-                let tempDir = fm.temporaryDirectory.appendingPathComponent("pliw-click-update-\(UUID().uuidString)")
+                let tempDir = fm.temporaryDirectory.appendingPathComponent("pliw-pad-update-\(UUID().uuidString)")
                 try fm.createDirectory(at: tempDir, withIntermediateDirectories: true)
 
                 let ditto = Process()
@@ -357,8 +357,8 @@ final class UpdateChecker: ObservableObject {
                 try ditto.run()
                 ditto.waitUntilExit()
 
-                let candidateNew = tempDir.appendingPathComponent("Pliw Click.app")
-                let candidateOld = tempDir.appendingPathComponent("pliw-click.app")
+                let candidateNew = tempDir.appendingPathComponent("PliwPad.app")
+                let candidateOld = tempDir.appendingPathComponent("Pliw Click.app")
                 let extractedApp = fm.fileExists(atPath: candidateNew.path) ? candidateNew : candidateOld
                 guard ditto.terminationStatus == 0, fm.fileExists(atPath: extractedApp.path) else {
                     openDownloadPage(meta)
@@ -373,13 +373,17 @@ final class UpdateChecker: ObservableObject {
                 try? xattr.run()
                 xattr.waitUntilExit()
 
-                let targetApp = URL(fileURLWithPath: "/Applications/Pliw Click.app")
-                let legacyApp = URL(fileURLWithPath: "/Applications/pliw-click.app")
+                let targetApp = URL(fileURLWithPath: "/Applications/PliwPad.app")
+                let legacyClickApp = URL(fileURLWithPath: "/Applications/Pliw Click.app")
+                let legacyLowerApp = URL(fileURLWithPath: "/Applications/pliw-click.app")
                 if fm.fileExists(atPath: targetApp.path) {
                     try fm.removeItem(at: targetApp)
                 }
-                if fm.fileExists(atPath: legacyApp.path) {
-                    try? fm.removeItem(at: legacyApp)
+                if fm.fileExists(atPath: legacyClickApp.path) {
+                    try? fm.removeItem(at: legacyClickApp)
+                }
+                if fm.fileExists(atPath: legacyLowerApp.path) {
+                    try? fm.removeItem(at: legacyLowerApp)
                 }
                 try fm.copyItem(at: extractedApp, to: targetApp)
                 try? fm.removeItem(at: tempDir)

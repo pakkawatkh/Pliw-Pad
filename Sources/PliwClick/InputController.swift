@@ -11,8 +11,13 @@ final class InputController {
 
     private let stateLock = NSLock()
     private let tapRecognizer = TapGestureRecognizer()
+    private let edgeRecognizer = EdgeSlideRecognizer()
     private var isTargetFingersDown = false
     private var convertedDragActive = false
+    private var isEdgeSlideSuppressingPointer = false
+    private var isCursorLocked = false
+    private var previousTouchCount = 0
+    private var edgeAnchorCursorPoint: CGPoint?
 
     private var currentDevices: [MTDevice] = []
     private var eventTap: CFMachPort?
@@ -61,6 +66,7 @@ final class InputController {
     @MainActor
     func restartListeners() {
         logger.info("Restarting pliw-click listeners...")
+        releaseCursorLock()
         autoscrollEngine?.forceStop()
         stopMultitouchDevices()
         stopEventTap()
@@ -86,6 +92,38 @@ final class InputController {
         }
     }
 
+    /// Always safe to call from any thread to ensure the macOS cursor is never stuck detached.
+    func releaseCursorLock() {
+        stateLock.lock()
+        let wasLocked = isCursorLocked
+        isCursorLocked = false
+        isEdgeSlideSuppressingPointer = false
+        edgeAnchorCursorPoint = nil
+        stateLock.unlock()
+
+        if wasLocked {
+            CGAssociateMouseAndMouseCursorPosition(1)
+        }
+    }
+
+    private func updateCursorLock(shouldLock: Bool, anchorPoint: CGPoint?) {
+        stateLock.lock()
+        let wasLocked = isCursorLocked
+        isCursorLocked = shouldLock
+        stateLock.unlock()
+
+        if shouldLock {
+            if !wasLocked {
+                CGAssociateMouseAndMouseCursorPosition(0)
+            }
+            if let anchorPoint {
+                CGWarpMouseCursorPosition(anchorPoint)
+            }
+        } else if wasLocked {
+            CGAssociateMouseAndMouseCursorPosition(1)
+        }
+    }
+
     // MARK: - Multitouch Callback
 
     private static let multitouchCallback: MTFrameCallbackFunction = { _, data, nFingers, _, _ in
@@ -97,7 +135,12 @@ final class InputController {
         guard config.isEnabled else {
             stateLock.lock()
             isTargetFingersDown = false
+            isEdgeSlideSuppressingPointer = false
+            previousTouchCount = 0
+            edgeAnchorCursorPoint = nil
+            edgeRecognizer.reset()
             stateLock.unlock()
+            updateCursorLock(shouldLock: false, anchorPoint: nil)
             return
         }
 
@@ -105,7 +148,12 @@ final class InputController {
            config.ignoredAppBundles.contains(bundleID) {
             stateLock.lock()
             isTargetFingersDown = false
+            isEdgeSlideSuppressingPointer = false
+            previousTouchCount = 0
+            edgeAnchorCursorPoint = nil
+            edgeRecognizer.reset()
             stateLock.unlock()
+            updateCursorLock(shouldLock: false, anchorPoint: nil)
             return
         }
 
@@ -123,12 +171,36 @@ final class InputController {
         }
 
         let now = ProcessInfo.processInfo.systemUptime
+        // Capture the cursor location at the exact moment fingers first land on the trackpad
+        var capturedAnchor: CGPoint?
         stateLock.lock()
+        let prevCount = previousTouchCount
+        previousTouchCount = points.count
+        if prevCount == 0 && points.count > 0 {
+            edgeAnchorCursorPoint = CGEvent(source: nil)?.location
+        } else if points.count == 0 {
+            edgeAnchorCursorPoint = nil
+        }
+        capturedAnchor = edgeAnchorCursorPoint
+
+        let edgeResult = edgeRecognizer.processFrame(touches: points, timestamp: now, config: config)
+        isEdgeSlideSuppressingPointer = edgeResult.shouldSuppressPointer
         let result = tapRecognizer.processFrame(touches: points, timestamp: now, config: config)
         isTargetFingersDown = result.isTargetFingerCountActive
         stateLock.unlock()
 
-        if result.shouldTriggerTapMiddleClick {
+        updateCursorLock(shouldLock: edgeResult.shouldSuppressPointer, anchorPoint: capturedAnchor)
+
+        if !edgeResult.steps.isEmpty {
+            let steps = edgeResult.steps
+            DispatchQueue.main.async {
+                for step in steps {
+                    EdgeActionExecutor.shared.execute(step)
+                }
+            }
+        }
+
+        if result.shouldTriggerTapMiddleClick && !edgeResult.isEdgeSlideActive {
             DispatchQueue.main.async { [weak self] in
                 self?.handleTapMiddleClick(config: config)
             }
@@ -194,6 +266,7 @@ final class InputController {
             .otherMouseDragged,
             .otherMouseUp,
             .mouseMoved,
+            .scrollWheel,
             .keyDown
         ].reduce(0) { $0 | (1 << $1.rawValue) }
 
@@ -227,6 +300,7 @@ final class InputController {
     }
 
     private func stopEventTap() {
+        releaseCursorLock()
         guard let tap = eventTap else { return }
         if CFMachPortIsValid(tap) {
             CGEvent.tapEnable(tap: tap, enable: false)
@@ -273,6 +347,20 @@ final class InputController {
                 return nil
             }
             return Unmanaged.passUnretained(event)
+        }
+
+        // Suppress cursor movement and 2-finger scroll while an edge slider gesture is active
+        if type == .mouseMoved || type == .scrollWheel {
+            stateLock.lock()
+            let suppress = isEdgeSlideSuppressingPointer
+            let anchor = edgeAnchorCursorPoint
+            stateLock.unlock()
+            if suppress {
+                if type == .mouseMoved, let anchor {
+                    CGWarpMouseCursorPosition(anchor)
+                }
+                return nil
+            }
         }
 
         // Track cursor position for active or pending Autoscroll
@@ -390,6 +478,7 @@ final class InputController {
             guard let self else { return }
             self.isUserSessionActive = false
             self.restartTimer?.invalidate()
+            self.releaseCursorLock()
             self.autoscrollEngine?.forceStop()
             self.stopMultitouchDevices()
             self.stopEventTap()

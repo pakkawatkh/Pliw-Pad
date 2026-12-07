@@ -6,17 +6,17 @@ PROJECT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
 cd "${PROJECT_DIR}"
 
-echo "🔨 Building Pliw Click (Release mode)..."
+echo "🔨 Building PliwPad (Release mode)..."
 swift build -c release -Xswiftc -cross-module-optimization
 
 RELEASE_BIN="${PROJECT_DIR}/.build/release/pliw-click"
-APP_DIR="${PROJECT_DIR}/Pliw Click.app"
+APP_DIR="${PROJECT_DIR}/PliwPad.app"
 CONTENTS_DIR="${APP_DIR}/Contents"
 MACOS_DIR="${CONTENTS_DIR}/MacOS"
 RESOURCES_DIR="${CONTENTS_DIR}/Resources"
 
-echo "📦 Assembling Pliw Click.app bundle..."
-rm -rf "${PROJECT_DIR}/pliw-click.app" "${APP_DIR}"
+echo "📦 Assembling PliwPad.app bundle..."
+rm -rf "${PROJECT_DIR}/pliw-click.app" "${PROJECT_DIR}/Pliw Click.app" "${APP_DIR}"
 mkdir -p "${MACOS_DIR}"
 mkdir -p "${RESOURCES_DIR}"
 
@@ -40,15 +40,15 @@ cat << 'EOF' > "${CONTENTS_DIR}/Info.plist"
     <key>CFBundleIdentifier</key>
     <string>com.local.pliw-click</string>
     <key>CFBundleName</key>
-    <string>Pliw Click</string>
+    <string>PliwPad</string>
     <key>CFBundleDisplayName</key>
-    <string>Pliw Click</string>
+    <string>PliwPad</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.3.5</string>
+    <string>2.0.0</string>
     <key>CFBundleVersion</key>
-    <string>1.3.5</string>
+    <string>2.0.0</string>
     <key>LSMinimumSystemVersion</key>
     <string>13.0</string>
     <key>LSUIElement</key>
@@ -61,7 +61,7 @@ cat << 'EOF' > "${CONTENTS_DIR}/Info.plist"
 </plist>
 EOF
 
-echo "🔏 Code signing Pliw Click.app with stable PliwDeveloper certificate..."
+echo "🔏 Code signing PliwPad.app with stable PliwDeveloper certificate..."
 SIGN_CERT="PliwDeveloper"
 if ! security find-certificate -c "${SIGN_CERT}" ~/Library/Keychains/login.keychain-db >/dev/null 2>&1; then
     echo "Creating persistent local developer certificate '${SIGN_CERT}' for stable macOS TCC permissions..."
@@ -89,12 +89,13 @@ codesign --force --deep --sign "${SIGN_CERT}" "${APP_DIR}" || codesign --force -
 echo "✅ Successfully built: ${APP_DIR}"
 
 if [ -z "${SKIP_INSTALL}" ]; then
-    echo "📲 Updating /Applications/Pliw Click.app..."
+    echo "📲 Updating /Applications/PliwPad.app..."
+    pkill -9 -f "PliwPad.app" || true
     pkill -9 -f "Pliw Click.app" || true
     pkill -9 -f "pliw-click.app" || true
-    rm -rf "/Applications/pliw-click.app" "/Applications/Pliw Click.app"
-    cp -R "${APP_DIR}" "/Applications/Pliw Click.app"
-    echo "🎉 Installed /Applications/Pliw Click.app"
+    rm -rf "/Applications/pliw-click.app" "/Applications/Pliw Click.app" "/Applications/PliwPad.app"
+    cp -R "${APP_DIR}" "/Applications/PliwPad.app"
+    echo "🎉 Installed /Applications/PliwPad.app"
 else
     echo "⏭️ Skipping install to /Applications because SKIP_INSTALL is set."
 fi

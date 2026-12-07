@@ -41,6 +41,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         return true
     }
 
+    func applicationWillTerminate(_ notification: Notification) {
+        InputController.shared.releaseCursorLock()
+    }
+
     // MARK: - Menu Bar Setup
 
     private func setupStatusItem() {
@@ -48,10 +52,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         statusItem.behavior = .removalAllowed
 
         if let button = statusItem.button {
-            let image = NSImage(systemSymbolName: "computermouse.fill", accessibilityDescription: "Pliw Click")
+            let image = NSImage(systemSymbolName: "computermouse.fill", accessibilityDescription: "PliwPad")
             image?.isTemplate = true
             button.image = image
-            button.toolTip = "Pliw Click"
+            button.toolTip = "PliwPad"
             button.target = self
             button.action = #selector(togglePopover(_:))
             button.sendAction(on: [.leftMouseDown, .rightMouseDown])
@@ -215,7 +219,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     @objc private func openSettings() {
         let lang = config.language
         if let window = settingsWindow {
-            window.title = L10n.t("การตั้งค่า Pliw Click", "Pliw Click Settings", lang: lang)
+            window.title = L10n.t("การตั้งค่า PliwPad", "PliwPad Settings", lang: lang)
             window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
             return
