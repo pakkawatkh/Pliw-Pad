@@ -1,4 +1,4 @@
-# PliwPad
+# Pliw Pad
 
 Native macOS trackpad and mouse utility adding 4-edge trackpad sliders, multi-finger middle-click and middle-drag, and browser autoscroll.
 
@@ -19,12 +19,12 @@ Native macOS trackpad and mouse utility adding 4-edge trackpad sliders, multi-fi
 
 ## Installation
 
-1. Download `pliw-pad-Installer.dmg` and drag `PliwPad.app` to **Applications**.
+1. Download `pliw-pad-Installer.dmg` and drag `Pliw Pad.app` to **Applications**.
 2. If blocked by Gatekeeper, run:
    ```bash
-   xattr -cr "/Applications/PliwPad.app"
+   xattr -cr "/Applications/Pliw Pad.app"
    ```
-3. Enable **PliwPad** in **System Settings → Privacy & Security → Accessibility**.
+3. Enable **Pliw Pad** in **System Settings → Privacy & Security → Accessibility**.
 
 ## Build from Source
 

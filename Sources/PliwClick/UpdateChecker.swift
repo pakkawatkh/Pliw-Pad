@@ -73,7 +73,7 @@ private struct UpdateToastView: View {
                         Text(L10n.t("เป็นเวอร์ชันล่าสุดแล้ว", "Up to Date", lang: lang))
                             .font(.system(size: 13, weight: .semibold))
                     }
-                    Text("PliwPad v\(version)")
+                    Text("Pliw Pad v\(version)")
                         .font(.system(size: 11.5))
                         .foregroundColor(.secondary)
 
@@ -357,9 +357,17 @@ final class UpdateChecker: ObservableObject {
                 try ditto.run()
                 ditto.waitUntilExit()
 
-                let candidateNew = tempDir.appendingPathComponent("PliwPad.app")
+                let candidateNew = tempDir.appendingPathComponent("Pliw Pad.app")
+                let candidateLegacyPad = tempDir.appendingPathComponent("PliwPad.app")
                 let candidateOld = tempDir.appendingPathComponent("Pliw Click.app")
-                let extractedApp = fm.fileExists(atPath: candidateNew.path) ? candidateNew : candidateOld
+                let extractedApp: URL
+                if fm.fileExists(atPath: candidateNew.path) {
+                    extractedApp = candidateNew
+                } else if fm.fileExists(atPath: candidateLegacyPad.path) {
+                    extractedApp = candidateLegacyPad
+                } else {
+                    extractedApp = candidateOld
+                }
                 guard ditto.terminationStatus == 0, fm.fileExists(atPath: extractedApp.path) else {
                     openDownloadPage(meta)
                     toast.hide()
@@ -373,11 +381,15 @@ final class UpdateChecker: ObservableObject {
                 try? xattr.run()
                 xattr.waitUntilExit()
 
-                let targetApp = URL(fileURLWithPath: "/Applications/PliwPad.app")
+                let targetApp = URL(fileURLWithPath: "/Applications/Pliw Pad.app")
+                let legacyNoSpaceApp = URL(fileURLWithPath: "/Applications/PliwPad.app")
                 let legacyClickApp = URL(fileURLWithPath: "/Applications/Pliw Click.app")
                 let legacyLowerApp = URL(fileURLWithPath: "/Applications/pliw-click.app")
                 if fm.fileExists(atPath: targetApp.path) {
                     try fm.removeItem(at: targetApp)
+                }
+                if fm.fileExists(atPath: legacyNoSpaceApp.path) {
+                    try? fm.removeItem(at: legacyNoSpaceApp)
                 }
                 if fm.fileExists(atPath: legacyClickApp.path) {
                     try? fm.removeItem(at: legacyClickApp)
