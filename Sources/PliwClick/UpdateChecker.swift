@@ -5,8 +5,10 @@ import PliwClickCore
 
 struct ReleaseMetadata: Decodable {
     let latestVersion: String
+    let releaseDate: String?
     let downloadUrl: String
     let zipUrl: String?
+    let pageUrl: String?
     let releaseNotes: String?
     let publishedAt: String?
 }
@@ -350,6 +352,12 @@ final class UpdateChecker: ObservableObject {
                 let fm = FileManager.default
                 let tempDir = fm.temporaryDirectory.appendingPathComponent("pliw-pad-update-\(UUID().uuidString)")
                 try fm.createDirectory(at: tempDir, withIntermediateDirectories: true)
+                var handoffToScript = false
+                defer {
+                    if !handoffToScript {
+                        try? fm.removeItem(at: tempDir)
+                    }
+                }
 
                 let ditto = Process()
                 ditto.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
@@ -374,37 +382,41 @@ final class UpdateChecker: ObservableObject {
                     return
                 }
 
-                // Strip macOS quarantine attributes so Gatekeeper does not block relaunch
-                let xattr = Process()
-                xattr.executableURL = URL(fileURLWithPath: "/usr/bin/xattr")
-                xattr.arguments = ["-dr", "com.apple.quarantine", extractedApp.path]
-                try? xattr.run()
-                xattr.waitUntilExit()
+                let targetPath = "/Applications/Pliw Pad.app"
+                let pid = ProcessInfo.processInfo.processIdentifier
+                let scriptURL = tempDir.appendingPathComponent("install_update.sh")
+                let script = """
+                #!/bin/bash
+                set -e
+                while kill -0 \(pid) 2>/dev/null; do
+                  sleep 0.2
+                done
+                rm -rf "/Applications/PliwPad.app" "/Applications/Pliw Click.app" "/Applications/pliw-click.app"
+                DST="\(targetPath)"
+                BAK="\(tempDir.path)/Pliw Pad.app.bak"
+                if [ -d "$DST" ]; then
+                  mv "$DST" "$BAK"
+                fi
+                if ! /usr/bin/ditto "\(extractedApp.path)" "$DST"; then
+                  if [ -d "$BAK" ]; then
+                    rm -rf "$DST"
+                    mv "$BAK" "$DST"
+                  fi
+                  rm -rf "\(tempDir.path)"
+                  exit 1
+                fi
+                /usr/bin/xattr -d -r com.apple.quarantine "$DST" 2>/dev/null || true
+                /usr/bin/open "$DST"
+                rm -rf "\(tempDir.path)"
+                """
+                try script.write(to: scriptURL, atomically: true, encoding: .utf8)
+                try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptURL.path)
 
-                let targetApp = URL(fileURLWithPath: "/Applications/Pliw Pad.app")
-                let legacyNoSpaceApp = URL(fileURLWithPath: "/Applications/PliwPad.app")
-                let legacyClickApp = URL(fileURLWithPath: "/Applications/Pliw Click.app")
-                let legacyLowerApp = URL(fileURLWithPath: "/Applications/pliw-click.app")
-                if fm.fileExists(atPath: targetApp.path) {
-                    try fm.removeItem(at: targetApp)
-                }
-                if fm.fileExists(atPath: legacyNoSpaceApp.path) {
-                    try? fm.removeItem(at: legacyNoSpaceApp)
-                }
-                if fm.fileExists(atPath: legacyClickApp.path) {
-                    try? fm.removeItem(at: legacyClickApp)
-                }
-                if fm.fileExists(atPath: legacyLowerApp.path) {
-                    try? fm.removeItem(at: legacyLowerApp)
-                }
-                try fm.copyItem(at: extractedApp, to: targetApp)
-                try? fm.removeItem(at: tempDir)
-
-                // Relaunch newly installed version cleanly
-                let relaunch = Process()
-                relaunch.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-                relaunch.arguments = ["-n", targetApp.path]
-                try relaunch.run()
+                let launcher = Process()
+                launcher.executableURL = URL(fileURLWithPath: "/bin/bash")
+                launcher.arguments = [scriptURL.path]
+                try launcher.run()
+                handoffToScript = true
 
                 NSApp.terminate(nil)
             } catch {
