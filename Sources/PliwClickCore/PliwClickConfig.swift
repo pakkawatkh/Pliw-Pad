@@ -78,6 +78,10 @@ public struct ConfigSnapshot: Sendable, Equatable {
     public var edgeZoneWidth: Float
     public var edgeStepDistance: Float
     public var edgeBindings: [TrackpadEdge: EdgeBindingConfig]
+    public var edgePalmRejectionEnabled: Bool
+    public var edgePalmRejectionLevel: EdgePalmRejectionLevel
+    public var edgeDisableWhileTyping: Bool
+    public var edgeTypingCooldownSec: TimeInterval
 
     public init(
         isEnabled: Bool = true,
@@ -100,7 +104,11 @@ public struct ConfigSnapshot: Sendable, Equatable {
         edgeSlidersEnabled: Bool = true,
         edgeZoneWidth: Float = 0.05,
         edgeStepDistance: Float = 0.055,
-        edgeBindings: [TrackpadEdge: EdgeBindingConfig] = EdgeBindingConfig.defaults
+        edgeBindings: [TrackpadEdge: EdgeBindingConfig] = EdgeBindingConfig.defaults,
+        edgePalmRejectionEnabled: Bool = true,
+        edgePalmRejectionLevel: EdgePalmRejectionLevel = .balanced,
+        edgeDisableWhileTyping: Bool = true,
+        edgeTypingCooldownSec: TimeInterval = 0.40
     ) {
         self.isEnabled = isEnabled
         self.minimumFingers = minimumFingers
@@ -123,6 +131,10 @@ public struct ConfigSnapshot: Sendable, Equatable {
         self.edgeZoneWidth = edgeZoneWidth
         self.edgeStepDistance = edgeStepDistance
         self.edgeBindings = edgeBindings
+        self.edgePalmRejectionEnabled = edgePalmRejectionEnabled
+        self.edgePalmRejectionLevel = edgePalmRejectionLevel
+        self.edgeDisableWhileTyping = edgeDisableWhileTyping
+        self.edgeTypingCooldownSec = edgeTypingCooldownSec
     }
 }
 
@@ -157,6 +169,9 @@ public final class PliwClickConfig: ObservableObject {
         static let edgeZoneWidth = "edgeZoneWidth"
         static let edgeStepDistance = "edgeStepDistance"
         static let edgeBindings = "edgeBindings"
+        static let edgePalmRejectionEnabled = "edgePalmRejectionEnabled"
+        static let edgePalmRejectionLevel = "edgePalmRejectionLevel"
+        static let edgeDisableWhileTyping = "edgeDisableWhileTyping"
     }
 
     @Published public var language: AppLanguage { didSet { saveAndSync() } }
@@ -181,6 +196,9 @@ public final class PliwClickConfig: ObservableObject {
     @Published public var edgeZoneWidth: Float { didSet { saveAndSync() } }
     @Published public var edgeStepDistance: Float { didSet { saveAndSync() } }
     @Published public var edgeBindings: [TrackpadEdge: EdgeBindingConfig] { didSet { saveAndSync() } }
+    @Published public var edgePalmRejectionEnabled: Bool { didSet { saveAndSync() } }
+    @Published public var edgePalmRejectionLevel: EdgePalmRejectionLevel { didSet { saveAndSync() } }
+    @Published public var edgeDisableWhileTyping: Bool { didSet { saveAndSync() } }
 
     public var onChange: ((ConfigSnapshot) -> Void)?
 
@@ -229,6 +247,10 @@ public final class PliwClickConfig: ObservableObject {
                 loadedEdgeBindings[edge] = cfg
             }
         }
+        let edgePalmEnabled = defaults.object(forKey: Keys.edgePalmRejectionEnabled) as? Bool ?? true
+        let edgePalmLevelRaw = defaults.string(forKey: Keys.edgePalmRejectionLevel)
+        let edgePalmLevel = edgePalmLevelRaw.flatMap(EdgePalmRejectionLevel.init(rawValue:)) ?? .balanced
+        let edgeDisableTyping = defaults.object(forKey: Keys.edgeDisableWhileTyping) as? Bool ?? true
 
         self.language = lang
         self.isEnabled = enabled
@@ -252,6 +274,9 @@ public final class PliwClickConfig: ObservableObject {
         self.edgeZoneWidth = edgeWidth
         self.edgeStepDistance = edgeStep
         self.edgeBindings = loadedEdgeBindings
+        self.edgePalmRejectionEnabled = edgePalmEnabled
+        self.edgePalmRejectionLevel = edgePalmLevel
+        self.edgeDisableWhileTyping = edgeDisableTyping
 
         self._snapshot = ConfigSnapshot(
             isEnabled: enabled,
@@ -274,7 +299,10 @@ public final class PliwClickConfig: ObservableObject {
             edgeSlidersEnabled: edgeEnabled,
             edgeZoneWidth: edgeWidth,
             edgeStepDistance: edgeStep,
-            edgeBindings: loadedEdgeBindings
+            edgeBindings: loadedEdgeBindings,
+            edgePalmRejectionEnabled: edgePalmEnabled,
+            edgePalmRejectionLevel: edgePalmLevel,
+            edgeDisableWhileTyping: edgeDisableTyping
         )
     }
 
@@ -324,6 +352,9 @@ public final class PliwClickConfig: ObservableObject {
         edgeZoneWidth = 0.05
         edgeStepDistance = 0.055
         edgeBindings = EdgeBindingConfig.defaults
+        edgePalmRejectionEnabled = true
+        edgePalmRejectionLevel = .balanced
+        edgeDisableWhileTyping = true
     }
 
     public func binding(for edge: TrackpadEdge) -> EdgeBindingConfig {
@@ -361,6 +392,9 @@ public final class PliwClickConfig: ObservableObject {
         if let encoded = try? JSONEncoder().encode(edgeBindings) {
             defaults.set(encoded, forKey: Keys.edgeBindings)
         }
+        defaults.set(edgePalmRejectionEnabled, forKey: Keys.edgePalmRejectionEnabled)
+        defaults.set(edgePalmRejectionLevel.rawValue, forKey: Keys.edgePalmRejectionLevel)
+        defaults.set(edgeDisableWhileTyping, forKey: Keys.edgeDisableWhileTyping)
 
         let snap = ConfigSnapshot(
             isEnabled: isEnabled,
@@ -383,7 +417,10 @@ public final class PliwClickConfig: ObservableObject {
             edgeSlidersEnabled: edgeSlidersEnabled,
             edgeZoneWidth: edgeZoneWidth,
             edgeStepDistance: edgeStepDistance,
-            edgeBindings: edgeBindings
+            edgeBindings: edgeBindings,
+            edgePalmRejectionEnabled: edgePalmRejectionEnabled,
+            edgePalmRejectionLevel: edgePalmRejectionLevel,
+            edgeDisableWhileTyping: edgeDisableWhileTyping
         )
 
         lock.lock()

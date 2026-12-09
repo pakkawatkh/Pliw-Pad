@@ -66,7 +66,8 @@ public final class EdgeSlideRecognizer {
     public func processFrame(
         touches: [NormalizedTouchPoint],
         timestamp: TimeInterval,
-        config: ConfigSnapshot
+        config: ConfigSnapshot,
+        lastKeyDownTimestamp: TimeInterval? = nil
     ) -> EdgeSlideFrameResult {
         guard config.isEnabled, config.edgeSlidersEnabled else {
             state = .idle
@@ -85,6 +86,13 @@ public final class EdgeSlideRecognizer {
             return .idle
         }
 
+        // Palm rejection: reject any frame containing a palm-sized contact
+        if config.edgePalmRejectionEnabled,
+           touches.contains(where: { config.edgePalmRejectionLevel.isLikelyPalm($0) }) {
+            state = .rejected
+            return .idle
+        }
+
         let zoneWidth = max(0.02, min(0.20, config.edgeZoneWidth))
         let centroid = computeCentroid(touches)
 
@@ -93,6 +101,15 @@ public final class EdgeSlideRecognizer {
             return .idle
 
         case .idle:
+            // Disable-while-typing cooldown: prevent resting palms from starting a new edge slide
+            if config.edgeDisableWhileTyping,
+               let lastKey = lastKeyDownTimestamp,
+               timestamp >= lastKey,
+               (timestamp - lastKey) < config.edgeTypingCooldownSec {
+                state = .rejected
+                return .idle
+            }
+
             guard let matched = matchEdgeForStart(touches: touches, zoneWidth: zoneWidth, config: config) else {
                 state = .rejected
                 return .idle

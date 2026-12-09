@@ -256,4 +256,137 @@ final class EdgeSlideRecognizerTests: XCTestCase {
         XCTAssertEqual(r1.steps.first?.slot.preset, .keyboardBrightness)
         XCTAssertEqual(r1.steps.first?.direction, 1)
     }
+
+    func testPalmSizedContactIsRejectedOnEdge() {
+        let recognizer = EdgeSlideRecognizer()
+        let config = ConfigSnapshot(
+            edgeZoneWidth: 0.08,
+            edgeStepDistance: 0.05,
+            edgePalmRejectionEnabled: true,
+            edgePalmRejectionLevel: .balanced
+        )
+
+        // Large palm contact (majorAxis 22mm > 16.5mm)
+        let palmStart = NormalizedTouchPoint(x: 0.96, y: 0.30, majorAxis: 22.0, minorAxis: 14.0, totalSize: 3.1)
+        let palmSlide = NormalizedTouchPoint(x: 0.96, y: 0.42, majorAxis: 22.0, minorAxis: 14.0, totalSize: 3.1)
+
+        let r0 = recognizer.processFrame(touches: [palmStart], timestamp: 10.00, config: config)
+        let r1 = recognizer.processFrame(touches: [palmSlide], timestamp: 10.03, config: config)
+
+        XCTAssertFalse(r0.isEdgeSlideActive)
+        XCTAssertFalse(r0.shouldSuppressPointer)
+        XCTAssertFalse(r1.isEdgeSlideActive)
+        XCTAssertFalse(r1.shouldSuppressPointer)
+        XCTAssertTrue(r1.steps.isEmpty)
+    }
+
+    func testFingertipSizedContactTriggersNormallyWithPalmRejectionEnabled() {
+        let recognizer = EdgeSlideRecognizer()
+        let config = ConfigSnapshot(
+            edgeZoneWidth: 0.08,
+            edgeStepDistance: 0.05,
+            edgePalmRejectionEnabled: true,
+            edgePalmRejectionLevel: .balanced
+        )
+
+        let fingerStart = NormalizedTouchPoint(x: 0.96, y: 0.30, majorAxis: 10.0, minorAxis: 8.0, totalSize: 1.1)
+        let fingerSlide = NormalizedTouchPoint(x: 0.96, y: 0.37, majorAxis: 10.2, minorAxis: 8.1, totalSize: 1.2)
+
+        _ = recognizer.processFrame(touches: [fingerStart], timestamp: 11.00, config: config)
+        let r1 = recognizer.processFrame(touches: [fingerSlide], timestamp: 11.03, config: config)
+
+        XCTAssertTrue(r1.isEdgeSlideActive)
+        XCTAssertEqual(r1.steps.count, 1)
+        XCTAssertEqual(r1.steps.first?.slot.preset, .volume)
+        XCTAssertEqual(r1.steps.first?.direction, 1)
+    }
+
+    func testPalmRejectionSensitivityLevelsDifferentiateBorderlineContacts() {
+        let borderlineStart = NormalizedTouchPoint(x: 0.96, y: 0.30, majorAxis: 15.2, minorAxis: 11.0, totalSize: 2.0)
+        let borderlineSlide = NormalizedTouchPoint(x: 0.96, y: 0.38, majorAxis: 15.2, minorAxis: 11.0, totalSize: 2.0)
+
+        // Strict rejects 15.2mm (> 14.0mm)
+        let strictRecognizer = EdgeSlideRecognizer()
+        let strictConfig = ConfigSnapshot(edgeZoneWidth: 0.08, edgeStepDistance: 0.05, edgePalmRejectionEnabled: true, edgePalmRejectionLevel: .strict)
+        _ = strictRecognizer.processFrame(touches: [borderlineStart], timestamp: 12.00, config: strictConfig)
+        let strictResult = strictRecognizer.processFrame(touches: [borderlineSlide], timestamp: 12.03, config: strictConfig)
+        XCTAssertFalse(strictResult.isEdgeSlideActive)
+        XCTAssertTrue(strictResult.steps.isEmpty)
+
+        // Balanced allows 15.2mm (<= 16.5mm)
+        let balancedRecognizer = EdgeSlideRecognizer()
+        let balancedConfig = ConfigSnapshot(edgeZoneWidth: 0.08, edgeStepDistance: 0.05, edgePalmRejectionEnabled: true, edgePalmRejectionLevel: .balanced)
+        _ = balancedRecognizer.processFrame(touches: [borderlineStart], timestamp: 12.00, config: balancedConfig)
+        let balancedResult = balancedRecognizer.processFrame(touches: [borderlineSlide], timestamp: 12.03, config: balancedConfig)
+        XCTAssertTrue(balancedResult.isEdgeSlideActive)
+        XCTAssertEqual(balancedResult.steps.count, 1)
+    }
+
+    func testPalmRejectionCanBeDisabled() {
+        let recognizer = EdgeSlideRecognizer()
+        let config = ConfigSnapshot(
+            edgeZoneWidth: 0.08,
+            edgeStepDistance: 0.05,
+            edgePalmRejectionEnabled: false
+        )
+
+        let largeStart = NormalizedTouchPoint(x: 0.96, y: 0.30, majorAxis: 24.0, minorAxis: 16.0, totalSize: 4.0)
+        let largeSlide = NormalizedTouchPoint(x: 0.96, y: 0.38, majorAxis: 24.0, minorAxis: 16.0, totalSize: 4.0)
+
+        _ = recognizer.processFrame(touches: [largeStart], timestamp: 13.00, config: config)
+        let r1 = recognizer.processFrame(touches: [largeSlide], timestamp: 13.03, config: config)
+
+        XCTAssertTrue(r1.isEdgeSlideActive)
+        XCTAssertEqual(r1.steps.count, 1)
+    }
+
+    func testTypingCooldownBlocksNewEdgeSlideUntilExpired() {
+        let recognizer = EdgeSlideRecognizer()
+        let config = ConfigSnapshot(
+            edgeZoneWidth: 0.08,
+            edgeStepDistance: 0.05,
+            edgeDisableWhileTyping: true,
+            edgeTypingCooldownSec: 0.40
+        )
+
+        let lastKeyDown: TimeInterval = 20.00
+        let fingerStart = NormalizedTouchPoint(x: 0.96, y: 0.30, majorAxis: 9.5, minorAxis: 7.5, totalSize: 1.0)
+        let fingerSlide = NormalizedTouchPoint(x: 0.96, y: 0.38, majorAxis: 9.5, minorAxis: 7.5, totalSize: 1.0)
+
+        // Within 0.40s of keystroke -> blocked
+        _ = recognizer.processFrame(touches: [fingerStart], timestamp: 20.15, config: config, lastKeyDownTimestamp: lastKeyDown)
+        let blocked = recognizer.processFrame(touches: [fingerSlide], timestamp: 20.20, config: config, lastKeyDownTimestamp: lastKeyDown)
+        XCTAssertFalse(blocked.isEdgeSlideActive)
+        XCTAssertTrue(blocked.steps.isEmpty)
+
+        // Lift and try again after cooldown (>= 20.40s) -> allowed
+        _ = recognizer.processFrame(touches: [], timestamp: 20.42, config: config, lastKeyDownTimestamp: lastKeyDown)
+        _ = recognizer.processFrame(touches: [fingerStart], timestamp: 20.45, config: config, lastKeyDownTimestamp: lastKeyDown)
+        let allowed = recognizer.processFrame(touches: [fingerSlide], timestamp: 20.48, config: config, lastKeyDownTimestamp: lastKeyDown)
+        XCTAssertTrue(allowed.isEdgeSlideActive)
+        XCTAssertEqual(allowed.steps.count, 1)
+    }
+
+    func testActiveEdgeSlideIsNotCancelledBySubsequentKeystroke() {
+        let recognizer = EdgeSlideRecognizer()
+        let config = ConfigSnapshot(
+            edgeZoneWidth: 0.08,
+            edgeStepDistance: 0.05,
+            edgeDisableWhileTyping: true,
+            edgeTypingCooldownSec: 0.40
+        )
+
+        let p0 = NormalizedTouchPoint(x: 0.96, y: 0.30, majorAxis: 9.5, minorAxis: 7.5, totalSize: 1.0)
+        let p1 = NormalizedTouchPoint(x: 0.96, y: 0.37, majorAxis: 9.5, minorAxis: 7.5, totalSize: 1.0)
+        let p2 = NormalizedTouchPoint(x: 0.96, y: 0.44, majorAxis: 9.5, minorAxis: 7.5, totalSize: 1.0)
+
+        _ = recognizer.processFrame(touches: [p0], timestamp: 30.00, config: config, lastKeyDownTimestamp: nil)
+        let r1 = recognizer.processFrame(touches: [p1], timestamp: 30.03, config: config, lastKeyDownTimestamp: nil)
+        XCTAssertTrue(r1.isEdgeSlideActive)
+
+        // Keystroke occurs while already actively sliding -> must keep sliding
+        let r2 = recognizer.processFrame(touches: [p2], timestamp: 30.06, config: config, lastKeyDownTimestamp: 30.05)
+        XCTAssertTrue(r2.isEdgeSlideActive)
+        XCTAssertEqual(r2.steps.count, 1)
+    }
 }

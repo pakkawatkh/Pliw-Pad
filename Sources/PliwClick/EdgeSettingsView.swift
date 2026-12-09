@@ -74,6 +74,39 @@ struct EdgeSettingsTab: View {
             }
             .disabled(!config.edgeSlidersEnabled)
 
+            Section(L10n.t("ป้องกันอุ้งมือลั่น (Palm Rejection)", "Palm Rejection", lang: lang)) {
+                Toggle(
+                    L10n.t("ทำงานเฉพาะปลายนิ้ว (กันอุ้งมือโดนขอบ)", "Finger-Only Detection (Ignore Palm)", lang: lang),
+                    isOn: $config.edgePalmRejectionEnabled
+                )
+
+                if config.edgePalmRejectionEnabled {
+                    Picker(
+                        L10n.t("ระดับความเข้มงวด", "Sensitivity", lang: lang),
+                        selection: $config.edgePalmRejectionLevel
+                    ) {
+                        ForEach(EdgePalmRejectionLevel.allCases) { level in
+                            Text(level.displayName(lang: lang)).tag(level)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                }
+
+                Toggle(
+                    L10n.t("พักขอบแทร็กแพดชั่วคราวขณะพิมพ์คีย์บอร์ด", "Pause Edge Sliders While Typing", lang: lang),
+                    isOn: $config.edgeDisableWhileTyping
+                )
+
+                Text(L10n.t(
+                    "ตรวจสอบขนาดหน้าสัมผัสเพื่อตัดอุ้งมือหรือสันมือที่วางพาดขอบออก และพักคำสั่งขอบชั่วคราวระหว่างพิมพ์",
+                    "Filters out large palm or heel-of-hand contacts by touch size and briefly pauses edge triggers while typing.",
+                    lang: lang
+                ))
+                .font(.caption)
+                .foregroundColor(.secondary)
+            }
+            .disabled(!config.edgeSlidersEnabled)
+
             Section(selectedEdge.displayName(lang: lang)) {
                 Picker(
                     L10n.t("โหมดจำนวนนิ้ว", "Finger Mode", lang: lang),

@@ -207,3 +207,52 @@ public struct EdgeBindingConfig: Codable, Sendable, Equatable {
         return map
     }
 }
+
+/// Sensitivity preset for distinguishing finger touches from accidental palm / thenar contacts
+/// on trackpad edges using MultitouchSupport contact ellipse geometry (majorAxis / minorAxis in mm)
+/// and total contact size.
+public enum EdgePalmRejectionLevel: String, CaseIterable, Codable, Sendable, Identifiable {
+    case low
+    case balanced
+    case strict
+
+    public var id: String { rawValue }
+
+    public var maxMajorAxis: Float {
+        switch self {
+        case .low: return 20.0
+        case .balanced: return 16.5
+        case .strict: return 14.0
+        }
+    }
+
+    public var maxMinorAxis: Float {
+        switch self {
+        case .low: return 15.0
+        case .balanced: return 12.5
+        case .strict: return 10.5
+        }
+    }
+
+    public var maxTotalSize: Float {
+        switch self {
+        case .low: return 3.2
+        case .balanced: return 2.4
+        case .strict: return 1.8
+        }
+    }
+
+    public func isLikelyPalm(_ touch: NormalizedTouchPoint) -> Bool {
+        touch.majorAxis > maxMajorAxis
+            || touch.minorAxis > maxMinorAxis
+            || touch.totalSize > maxTotalSize
+    }
+
+    public func displayName(lang: AppLanguage) -> String {
+        switch self {
+        case .low: return L10n.t("ผ่อนปรน", "Low", lang: lang)
+        case .balanced: return L10n.t("สมดุล", "Balanced", lang: lang)
+        case .strict: return L10n.t("เข้มงวด", "Strict", lang: lang)
+        }
+    }
+}

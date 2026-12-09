@@ -18,6 +18,7 @@ final class InputController {
     private var isCursorLocked = false
     private var previousTouchCount = 0
     private var edgeAnchorCursorPoint: CGPoint?
+    private var lastKeyDownTimestamp: TimeInterval?
 
     private var currentDevices: [MTDevice] = []
     private var eventTap: CFMachPort?
@@ -158,15 +159,22 @@ final class InputController {
         }
 
         var points: [NormalizedTouchPoint] = []
+        var edgePoints: [NormalizedTouchPoint] = []
         if let data, count > 0 {
             points.reserveCapacity(count)
+            edgePoints.reserveCapacity(count)
             for touch in UnsafeBufferPointer(start: data, count: count) {
-                points.append(
-                    NormalizedTouchPoint(
-                        x: touch.normalizedVector.position.x,
-                        y: touch.normalizedVector.position.y
-                    )
+                let point = NormalizedTouchPoint(
+                    x: touch.normalizedVector.position.x,
+                    y: touch.normalizedVector.position.y,
+                    majorAxis: touch.majorAxis,
+                    minorAxis: touch.minorAxis,
+                    totalSize: touch.total
                 )
+                points.append(point)
+                if touch.stage == .makeTouch || touch.stage == .touching {
+                    edgePoints.append(point)
+                }
             }
         }
 
@@ -175,15 +183,21 @@ final class InputController {
         var capturedAnchor: CGPoint?
         stateLock.lock()
         let prevCount = previousTouchCount
-        previousTouchCount = points.count
-        if prevCount == 0 && points.count > 0 {
+        previousTouchCount = edgePoints.count
+        if prevCount == 0 && edgePoints.count > 0 {
             edgeAnchorCursorPoint = CGEvent(source: nil)?.location
-        } else if points.count == 0 {
+        } else if edgePoints.count == 0 {
             edgeAnchorCursorPoint = nil
         }
         capturedAnchor = edgeAnchorCursorPoint
+        let lastKeyDown = lastKeyDownTimestamp
 
-        let edgeResult = edgeRecognizer.processFrame(touches: points, timestamp: now, config: config)
+        let edgeResult = edgeRecognizer.processFrame(
+            touches: edgePoints,
+            timestamp: now,
+            config: config,
+            lastKeyDownTimestamp: lastKeyDown
+        )
         isEdgeSlideSuppressingPointer = edgeResult.shouldSuppressPointer
         let result = tapRecognizer.processFrame(touches: points, timestamp: now, config: config)
         isTargetFingersDown = result.isTargetFingerCountActive
@@ -340,8 +354,13 @@ final class InputController {
         let autoscrollAllowed = config.autoscrollEnabled
             && !(frontmost.map { config.autoscrollIgnoredBundles.contains($0) } ?? false)
 
-        // Escape cancels active Toggle Autoscroll
+        // Escape cancels active Toggle Autoscroll; also record keystroke timestamp for edge palm rejection
         if type == .keyDown {
+            let now = ProcessInfo.processInfo.systemUptime
+            stateLock.lock()
+            lastKeyDownTimestamp = now
+            stateLock.unlock()
+
             if event.getIntegerValueField(.keyboardEventKeycode) == Self.kEscapeKeyCode,
                autoscrollEngine.handleCancelTrigger() {
                 return nil

@@ -3,10 +3,22 @@ import Foundation
 public struct NormalizedTouchPoint: Equatable, Sendable {
     public let x: Float
     public let y: Float
+    public let majorAxis: Float
+    public let minorAxis: Float
+    public let totalSize: Float
 
-    public init(x: Float, y: Float) {
+    public init(
+        x: Float,
+        y: Float,
+        majorAxis: Float = 0,
+        minorAxis: Float = 0,
+        totalSize: Float = 0
+    ) {
         self.x = x
         self.y = y
+        self.majorAxis = majorAxis
+        self.minorAxis = minorAxis
+        self.totalSize = totalSize
     }
 }
 
