@@ -12,13 +12,17 @@ final class InputController {
     private let stateLock = NSLock()
     private let tapRecognizer = TapGestureRecognizer()
     private let edgeRecognizer = EdgeSlideRecognizer()
+    private let drawRecognizer = DrawGestureRecognizer()
     private var isTargetFingersDown = false
     private var convertedDragActive = false
     private var isEdgeSlideSuppressingPointer = false
+    private var isDrawGestureSuppressingPointer = false
     private var isCursorLocked = false
     private var previousTouchCount = 0
     private var edgeAnchorCursorPoint: CGPoint?
     private var lastKeyDownTimestamp: TimeInterval?
+    private var currentModifierFlagsRaw: UInt64 = 0
+    private var pressedKeyCodes: Set<UInt16> = []
 
     private var currentDevices: [MTDevice] = []
     private var eventTap: CFMachPort?
@@ -28,6 +32,7 @@ final class InputController {
 
     private var ioMonitor: IOMultitouchMonitor?
     private var autoscrollEngine: AutoscrollEngine!
+    private var drawOverlayController: DrawGestureOverlayController?
     private var hasStarted = false
 
     private static let kCenterButton = Int64(CGMouseButton.center.rawValue)
@@ -36,8 +41,9 @@ final class InputController {
     private init() {}
 
     @MainActor
-    func configure(overlay: AutoscrollOverlayController) {
+    func configure(overlay: AutoscrollOverlayController, drawOverlay: DrawGestureOverlayController? = nil) {
         self.autoscrollEngine = AutoscrollEngine(overlay: overlay)
+        self.drawOverlayController = drawOverlay
         self.ioMonitor = IOMultitouchMonitor { [weak self] in
             self?.scheduleRestart(delay: 2.0, reason: "Multitouch device connected")
         }
@@ -68,6 +74,8 @@ final class InputController {
     func restartListeners() {
         logger.info("Restarting pliw-click listeners...")
         releaseCursorLock()
+        drawRecognizer.reset()
+        drawOverlayController?.hide()
         autoscrollEngine?.forceStop()
         stopMultitouchDevices()
         stopEventTap()
@@ -99,6 +107,7 @@ final class InputController {
         let wasLocked = isCursorLocked
         isCursorLocked = false
         isEdgeSlideSuppressingPointer = false
+        isDrawGestureSuppressingPointer = false
         edgeAnchorCursorPoint = nil
         stateLock.unlock()
 
@@ -137,11 +146,16 @@ final class InputController {
             stateLock.lock()
             isTargetFingersDown = false
             isEdgeSlideSuppressingPointer = false
+            isDrawGestureSuppressingPointer = false
             previousTouchCount = 0
             edgeAnchorCursorPoint = nil
             edgeRecognizer.reset()
+            drawRecognizer.reset()
             stateLock.unlock()
             updateCursorLock(shouldLock: false, anchorPoint: nil)
+            DispatchQueue.main.async { [weak self] in
+                self?.drawOverlayController?.hide()
+            }
             return
         }
 
@@ -150,11 +164,16 @@ final class InputController {
             stateLock.lock()
             isTargetFingersDown = false
             isEdgeSlideSuppressingPointer = false
+            isDrawGestureSuppressingPointer = false
             previousTouchCount = 0
             edgeAnchorCursorPoint = nil
             edgeRecognizer.reset()
+            drawRecognizer.reset()
             stateLock.unlock()
             updateCursorLock(shouldLock: false, anchorPoint: nil)
+            DispatchQueue.main.async { [weak self] in
+                self?.drawOverlayController?.hide()
+            }
             return
         }
 
@@ -179,6 +198,8 @@ final class InputController {
         }
 
         let now = ProcessInfo.processInfo.systemUptime
+        let liveFlags = CGEventSource.flagsState(.combinedSessionState).rawValue
+        let lang = PliwClickConfig.shared.language
         // Capture the cursor location at the exact moment fingers first land on the trackpad
         var capturedAnchor: CGPoint?
         stateLock.lock()
@@ -191,6 +212,66 @@ final class InputController {
         }
         capturedAnchor = edgeAnchorCursorPoint
         let lastKeyDown = lastKeyDownTimestamp
+        let flagsToCheck = currentModifierFlagsRaw != 0 ? currentModifierFlagsRaw : liveFlags
+        let heldKeys = pressedKeyCodes
+        let drawModifierHeld = config.isDrawTriggerHeld(cgFlagsRaw: flagsToCheck, pressedKeyCodes: heldKeys)
+        let wasDrawing = isDrawGestureSuppressingPointer
+
+        let drawResult = drawRecognizer.processFrame(
+            touches: edgePoints,
+            isModifierHeld: drawModifierHeld,
+            timestamp: now,
+            config: config
+        )
+
+        if drawResult.isDrawingActive || drawResult.shouldSuppressPointer {
+            isDrawGestureSuppressingPointer = true
+            isEdgeSlideSuppressingPointer = false
+            isTargetFingersDown = false
+            edgeRecognizer.reset()
+            stateLock.unlock()
+
+            updateCursorLock(shouldLock: true, anchorPoint: capturedAnchor)
+            let livePts = drawResult.livePoints
+            let preview = drawResult.previewMatch
+            DispatchQueue.main.async { [weak self] in
+                self?.drawOverlayController?.updateDrawing(points: livePts, previewMatch: preview, lang: lang)
+            }
+            return
+        }
+
+        if let triggered = drawResult.triggeredMatch {
+            isDrawGestureSuppressingPointer = false
+            isEdgeSlideSuppressingPointer = false
+            isTargetFingersDown = false
+            edgeRecognizer.reset()
+            stateLock.unlock()
+
+            updateCursorLock(shouldLock: false, anchorPoint: nil)
+            DispatchQueue.main.async { [weak self] in
+                self?.drawOverlayController?.showResult(match: triggered, lang: lang)
+                DrawGestureExecutor.shared.execute(triggered.binding)
+            }
+            return
+        }
+
+        if drawResult.didFinishWithoutMatch {
+            isDrawGestureSuppressingPointer = false
+            stateLock.unlock()
+
+            updateCursorLock(shouldLock: false, anchorPoint: nil)
+            DispatchQueue.main.async { [weak self] in
+                self?.drawOverlayController?.showNoMatch(lang: lang)
+            }
+            return
+        }
+
+        isDrawGestureSuppressingPointer = false
+        if wasDrawing {
+            DispatchQueue.main.async { [weak self] in
+                self?.drawOverlayController?.hide()
+            }
+        }
 
         let edgeResult = edgeRecognizer.processFrame(
             touches: edgePoints,
@@ -281,7 +362,9 @@ final class InputController {
             .otherMouseUp,
             .mouseMoved,
             .scrollWheel,
-            .keyDown
+            .keyDown,
+            .keyUp,
+            .flagsChanged
         ].reduce(0) { $0 | (1 << $1.rawValue) }
 
         let callback: CGEventTapCallBack = { _, type, event, _ in
@@ -354,24 +437,62 @@ final class InputController {
         let autoscrollAllowed = config.autoscrollEnabled
             && !(frontmost.map { config.autoscrollIgnoredBundles.contains($0) } ?? false)
 
-        // Escape cancels active Toggle Autoscroll; also record keystroke timestamp for edge palm rejection
+        // Track live modifier flags for modifier-held Draw Gestures
+        if type == .flagsChanged {
+            stateLock.lock()
+            currentModifierFlagsRaw = event.flags.rawValue
+            stateLock.unlock()
+            return Unmanaged.passUnretained(event)
+        }
+
+        // Track key releases for custom key-hold Draw Gesture triggers
+        if type == .keyUp {
+            let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
+            stateLock.lock()
+            pressedKeyCodes.remove(keyCode)
+            stateLock.unlock()
+            return Unmanaged.passUnretained(event)
+        }
+
+        // Escape cancels active Toggle Autoscroll or active Draw Gesture;
+        // other keyDown events cancel pending draw candidates unless it is the custom trigger's own key.
         if type == .keyDown {
             let now = ProcessInfo.processInfo.systemUptime
+            let rawKeyCode = event.getIntegerValueField(.keyboardEventKeycode)
+            let keyCode = UInt16(rawKeyCode)
+            let isEscape = rawKeyCode == Self.kEscapeKeyCode
+            let isCustomTriggerKey = config.drawTriggerCustomShortcut?.keyCode == keyCode
             stateLock.lock()
             lastKeyDownTimestamp = now
+            pressedKeyCodes.insert(keyCode)
+            let wasDrawing = isDrawGestureSuppressingPointer
+            if isEscape && wasDrawing {
+                drawRecognizer.cancel()
+                isDrawGestureSuppressingPointer = false
+            } else if !wasDrawing && !isCustomTriggerKey {
+                drawRecognizer.cancel()
+            }
             stateLock.unlock()
 
-            if event.getIntegerValueField(.keyboardEventKeycode) == Self.kEscapeKeyCode,
+            if isEscape && wasDrawing {
+                releaseCursorLock()
+                DispatchQueue.main.async { [weak self] in
+                    self?.drawOverlayController?.hide()
+                }
+                return nil
+            }
+
+            if isEscape,
                autoscrollEngine.handleCancelTrigger() {
                 return nil
             }
             return Unmanaged.passUnretained(event)
         }
 
-        // Suppress cursor movement and 2-finger scroll while an edge slider gesture is active
+        // Suppress cursor movement and 2-finger scroll while an edge slider or draw gesture is active
         if type == .mouseMoved || type == .scrollWheel {
             stateLock.lock()
-            let suppress = isEdgeSlideSuppressingPointer
+            let suppress = isEdgeSlideSuppressingPointer || isDrawGestureSuppressingPointer
             let anchor = edgeAnchorCursorPoint
             stateLock.unlock()
             if suppress {
@@ -390,6 +511,7 @@ final class InputController {
         // 1. Trackpad Multi-Finger Click & Middle-Drag conversion
         if type == .leftMouseDown || type == .rightMouseDown {
             stateLock.lock()
+            drawRecognizer.cancel()
             let fingersReady = isTargetFingersDown
             if fingersReady {
                 convertedDragActive = true
@@ -497,7 +619,15 @@ final class InputController {
             guard let self else { return }
             self.isUserSessionActive = false
             self.restartTimer?.invalidate()
+            self.stateLock.lock()
+            self.pressedKeyCodes.removeAll()
+            self.currentModifierFlagsRaw = 0
+            self.stateLock.unlock()
             self.releaseCursorLock()
+            self.drawRecognizer.reset()
+            Task { @MainActor [weak self] in
+                self?.drawOverlayController?.hide()
+            }
             self.autoscrollEngine?.forceStop()
             self.stopMultitouchDevices()
             self.stopEventTap()

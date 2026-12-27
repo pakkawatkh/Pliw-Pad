@@ -82,6 +82,18 @@ public struct ConfigSnapshot: Sendable, Equatable {
     public var edgePalmRejectionLevel: EdgePalmRejectionLevel
     public var edgeDisableWhileTyping: Bool
     public var edgeTypingCooldownSec: TimeInterval
+    public var drawGesturesEnabled: Bool
+    public var drawTriggerModifier: DrawTriggerModifier
+    public var drawTriggerCustomShortcut: DrawTriggerShortcut?
+    public var drawMinScore: Float
+    public var drawBindings: [DrawGestureBinding]
+
+    public func isDrawTriggerHeld(cgFlagsRaw: UInt64, pressedKeyCodes: Set<UInt16> = []) -> Bool {
+        if let custom = drawTriggerCustomShortcut {
+            return custom.matches(cgFlagsRaw: cgFlagsRaw, pressedKeyCodes: pressedKeyCodes)
+        }
+        return drawTriggerModifier.matches(cgFlagsRaw: cgFlagsRaw)
+    }
 
     public init(
         isEnabled: Bool = true,
@@ -108,7 +120,12 @@ public struct ConfigSnapshot: Sendable, Equatable {
         edgePalmRejectionEnabled: Bool = true,
         edgePalmRejectionLevel: EdgePalmRejectionLevel = .balanced,
         edgeDisableWhileTyping: Bool = true,
-        edgeTypingCooldownSec: TimeInterval = 0.40
+        edgeTypingCooldownSec: TimeInterval = 0.40,
+        drawGesturesEnabled: Bool = true,
+        drawTriggerModifier: DrawTriggerModifier = .control,
+        drawTriggerCustomShortcut: DrawTriggerShortcut? = nil,
+        drawMinScore: Float = 0.62,
+        drawBindings: [DrawGestureBinding] = DrawGestureBinding.defaults
     ) {
         self.isEnabled = isEnabled
         self.minimumFingers = minimumFingers
@@ -135,6 +152,11 @@ public struct ConfigSnapshot: Sendable, Equatable {
         self.edgePalmRejectionLevel = edgePalmRejectionLevel
         self.edgeDisableWhileTyping = edgeDisableWhileTyping
         self.edgeTypingCooldownSec = edgeTypingCooldownSec
+        self.drawGesturesEnabled = drawGesturesEnabled
+        self.drawTriggerModifier = drawTriggerModifier
+        self.drawTriggerCustomShortcut = drawTriggerCustomShortcut
+        self.drawMinScore = drawMinScore
+        self.drawBindings = drawBindings
     }
 }
 
@@ -172,6 +194,11 @@ public final class PliwClickConfig: ObservableObject {
         static let edgePalmRejectionEnabled = "edgePalmRejectionEnabled"
         static let edgePalmRejectionLevel = "edgePalmRejectionLevel"
         static let edgeDisableWhileTyping = "edgeDisableWhileTyping"
+        static let drawGesturesEnabled = "drawGesturesEnabled"
+        static let drawTriggerModifier = "drawTriggerModifier"
+        static let drawTriggerCustomShortcut = "drawTriggerCustomShortcut"
+        static let drawMinScore = "drawMinScore"
+        static let drawBindings = "drawBindings"
     }
 
     @Published public var language: AppLanguage { didSet { saveAndSync() } }
@@ -199,6 +226,11 @@ public final class PliwClickConfig: ObservableObject {
     @Published public var edgePalmRejectionEnabled: Bool { didSet { saveAndSync() } }
     @Published public var edgePalmRejectionLevel: EdgePalmRejectionLevel { didSet { saveAndSync() } }
     @Published public var edgeDisableWhileTyping: Bool { didSet { saveAndSync() } }
+    @Published public var drawGesturesEnabled: Bool { didSet { saveAndSync() } }
+    @Published public var drawTriggerModifier: DrawTriggerModifier { didSet { saveAndSync() } }
+    @Published public var drawTriggerCustomShortcut: DrawTriggerShortcut? { didSet { saveAndSync() } }
+    @Published public var drawMinScore: Float { didSet { saveAndSync() } }
+    @Published public var drawBindings: [DrawGestureBinding] { didSet { saveAndSync() } }
 
     public var onChange: ((ConfigSnapshot) -> Void)?
 
@@ -251,6 +283,24 @@ public final class PliwClickConfig: ObservableObject {
         let edgePalmLevelRaw = defaults.string(forKey: Keys.edgePalmRejectionLevel)
         let edgePalmLevel = edgePalmLevelRaw.flatMap(EdgePalmRejectionLevel.init(rawValue:)) ?? .balanced
         let edgeDisableTyping = defaults.object(forKey: Keys.edgeDisableWhileTyping) as? Bool ?? true
+        let drawEnabled = defaults.object(forKey: Keys.drawGesturesEnabled) as? Bool ?? true
+        let drawModRaw = defaults.string(forKey: Keys.drawTriggerModifier)
+        let drawMod = drawModRaw.flatMap(DrawTriggerModifier.init(rawValue:)) ?? .control
+        let loadedDrawCustomTrigger: DrawTriggerShortcut?
+        if let rawTriggerData = defaults.data(forKey: Keys.drawTriggerCustomShortcut),
+           let decoded = try? JSONDecoder().decode(DrawTriggerShortcut.self, from: rawTriggerData) {
+            loadedDrawCustomTrigger = decoded
+        } else {
+            loadedDrawCustomTrigger = nil
+        }
+        let drawScore = defaults.object(forKey: Keys.drawMinScore) as? Float ?? 0.62
+        let loadedDrawBindings: [DrawGestureBinding]
+        if let rawDrawData = defaults.data(forKey: Keys.drawBindings),
+           let decoded = try? JSONDecoder().decode([DrawGestureBinding].self, from: rawDrawData) {
+            loadedDrawBindings = decoded
+        } else {
+            loadedDrawBindings = DrawGestureBinding.defaults
+        }
 
         self.language = lang
         self.isEnabled = enabled
@@ -277,6 +327,11 @@ public final class PliwClickConfig: ObservableObject {
         self.edgePalmRejectionEnabled = edgePalmEnabled
         self.edgePalmRejectionLevel = edgePalmLevel
         self.edgeDisableWhileTyping = edgeDisableTyping
+        self.drawGesturesEnabled = drawEnabled
+        self.drawTriggerModifier = drawMod
+        self.drawTriggerCustomShortcut = loadedDrawCustomTrigger
+        self.drawMinScore = drawScore
+        self.drawBindings = loadedDrawBindings
 
         self._snapshot = ConfigSnapshot(
             isEnabled: enabled,
@@ -302,7 +357,12 @@ public final class PliwClickConfig: ObservableObject {
             edgeBindings: loadedEdgeBindings,
             edgePalmRejectionEnabled: edgePalmEnabled,
             edgePalmRejectionLevel: edgePalmLevel,
-            edgeDisableWhileTyping: edgeDisableTyping
+            edgeDisableWhileTyping: edgeDisableTyping,
+            drawGesturesEnabled: drawEnabled,
+            drawTriggerModifier: drawMod,
+            drawTriggerCustomShortcut: loadedDrawCustomTrigger,
+            drawMinScore: drawScore,
+            drawBindings: loadedDrawBindings
         )
     }
 
@@ -355,6 +415,11 @@ public final class PliwClickConfig: ObservableObject {
         edgePalmRejectionEnabled = true
         edgePalmRejectionLevel = .balanced
         edgeDisableWhileTyping = true
+        drawGesturesEnabled = true
+        drawTriggerModifier = .control
+        drawTriggerCustomShortcut = nil
+        drawMinScore = 0.62
+        drawBindings = DrawGestureBinding.defaults
     }
 
     public func binding(for edge: TrackpadEdge) -> EdgeBindingConfig {
@@ -395,6 +460,18 @@ public final class PliwClickConfig: ObservableObject {
         defaults.set(edgePalmRejectionEnabled, forKey: Keys.edgePalmRejectionEnabled)
         defaults.set(edgePalmRejectionLevel.rawValue, forKey: Keys.edgePalmRejectionLevel)
         defaults.set(edgeDisableWhileTyping, forKey: Keys.edgeDisableWhileTyping)
+        defaults.set(drawGesturesEnabled, forKey: Keys.drawGesturesEnabled)
+        defaults.set(drawTriggerModifier.rawValue, forKey: Keys.drawTriggerModifier)
+        if let customTrigger = drawTriggerCustomShortcut,
+           let encodedTrigger = try? JSONEncoder().encode(customTrigger) {
+            defaults.set(encodedTrigger, forKey: Keys.drawTriggerCustomShortcut)
+        } else {
+            defaults.removeObject(forKey: Keys.drawTriggerCustomShortcut)
+        }
+        defaults.set(drawMinScore, forKey: Keys.drawMinScore)
+        if let encodedDraw = try? JSONEncoder().encode(drawBindings) {
+            defaults.set(encodedDraw, forKey: Keys.drawBindings)
+        }
 
         let snap = ConfigSnapshot(
             isEnabled: isEnabled,
@@ -420,7 +497,12 @@ public final class PliwClickConfig: ObservableObject {
             edgeBindings: edgeBindings,
             edgePalmRejectionEnabled: edgePalmRejectionEnabled,
             edgePalmRejectionLevel: edgePalmRejectionLevel,
-            edgeDisableWhileTyping: edgeDisableWhileTyping
+            edgeDisableWhileTyping: edgeDisableWhileTyping,
+            drawGesturesEnabled: drawGesturesEnabled,
+            drawTriggerModifier: drawTriggerModifier,
+            drawTriggerCustomShortcut: drawTriggerCustomShortcut,
+            drawMinScore: drawMinScore,
+            drawBindings: drawBindings
         )
 
         lock.lock()

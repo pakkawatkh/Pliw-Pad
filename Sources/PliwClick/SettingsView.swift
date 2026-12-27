@@ -27,6 +27,11 @@ struct SettingsView: View {
                     Label(L10n.t("ขอบแทร็กแพด", "Edge Sliders", lang: lang), systemImage: "slider.vertical.3")
                 }
 
+            DrawGestureSettingsTab(config: config)
+                .tabItem {
+                    Label(L10n.t("วาดคำสั่ง", "Draw Gestures", lang: lang), systemImage: "scribble.variable")
+                }
+
             AppsSettingsTab(config: config)
                 .tabItem {
                     Label(L10n.t("แอป", "Apps", lang: lang), systemImage: "macwindow")
@@ -37,7 +42,7 @@ struct SettingsView: View {
                     Label(L10n.t("เกี่ยวกับ", "About", lang: lang), systemImage: "info.circle")
                 }
         }
-        .frame(width: 520, height: 470)
+        .frame(width: 560, height: 500)
     }
 }
 

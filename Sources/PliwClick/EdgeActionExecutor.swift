@@ -136,7 +136,7 @@ final class EdgeActionExecutor {
         up.post(tap: .cghidEventTap)
     }
 
-    private func postKeyboardShortcut(keyCode: UInt16, modifiers: UInt64) {
+    func postKeyboardShortcut(keyCode: UInt16, modifiers: UInt64) {
         let source = CGEventSource(stateID: .hidSystemState)
         let flags = CGEventFlags(rawValue: modifiers)
 

@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let config = PliwClickConfig.shared
     private let accessibilityMonitor = AccessibilityMonitor()
     private let overlayController = AutoscrollOverlayController()
+    private let drawOverlayController = DrawGestureOverlayController()
     private let updater = UpdateChecker.shared
     private let popoverViewModel = StatusPopoverViewModel()
 
@@ -24,7 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         setupStatusItem()
         setupPopover()
 
-        InputController.shared.configure(overlay: overlayController)
+        InputController.shared.configure(overlay: overlayController, drawOverlay: drawOverlayController)
         InputController.shared.start(accessibilityMonitor: accessibilityMonitor)
 
         accessibilityMonitor.addListener { [weak self] trusted in
