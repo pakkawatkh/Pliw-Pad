@@ -28,6 +28,8 @@ final class InputController {
     private var lastKeyDownTimestamp: TimeInterval?
     private var currentModifierFlagsRaw: UInt64 = 0
     private var pressedKeyCodes: Set<UInt16> = []
+    private var shortcutRecordingHandler: ((UInt16, CGEventFlags, String?) -> Void)?
+    private var swallowedRecordingKeyCode: UInt16?
 
     private var currentDevices: [MTDevice] = []
     private var eventTap: CFMachPort?
@@ -105,6 +107,25 @@ final class InputController {
                 }
             }
         }
+    }
+
+    /// Intercepts the next keyDown at the HID CGEventTap level so system hotkeys
+    /// (e.g. ⌘⌃⇧4 Screenshot, ⌘Space Spotlight) are captured cleanly without firing macOS actions.
+    func beginShortcutRecording(_ handler: @escaping (UInt16, CGEventFlags, String?) -> Void) -> Bool {
+        guard let tap = eventTap, CFMachPortIsValid(tap) else {
+            return false
+        }
+        stateLock.lock()
+        shortcutRecordingHandler = handler
+        swallowedRecordingKeyCode = nil
+        stateLock.unlock()
+        return true
+    }
+
+    func endShortcutRecording() {
+        stateLock.lock()
+        shortcutRecordingHandler = nil
+        stateLock.unlock()
     }
 
     /// Always safe to call from any thread to ensure the macOS cursor is never stuck detached.
@@ -484,6 +505,10 @@ final class InputController {
 
     private func stopEventTap() {
         releaseCursorLock()
+        stateLock.lock()
+        shortcutRecordingHandler = nil
+        swallowedRecordingKeyCode = nil
+        stateLock.unlock()
         guard let tap = eventTap else { return }
         if CFMachPortIsValid(tap) {
             CGEvent.tapEnable(tap: tap, enable: false)
@@ -508,6 +533,30 @@ final class InputController {
         // Never intercept our own synthetic events
         if event.getIntegerValueField(.eventSourceUserData) == kPliwSyntheticEventTag {
             return Unmanaged.passUnretained(event)
+        }
+
+        // Intercept key events at HID level while recording a shortcut so macOS system hotkeys
+        // (Screenshot, Spotlight, etc.) never trigger system actions during recording.
+        if type == .keyDown || type == .keyUp {
+            let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
+            stateLock.lock()
+            let recorder = shortcutRecordingHandler
+            if type == .keyDown, recorder != nil {
+                swallowedRecordingKeyCode = keyCode
+                stateLock.unlock()
+
+                let relevantFlags = event.flags.intersection([.maskControl, .maskAlternate, .maskShift, .maskCommand])
+                let chars = NSEvent(cgEvent: event)?.charactersIgnoringModifiers
+                DispatchQueue.main.async {
+                    recorder?(keyCode, relevantFlags, chars)
+                }
+                return nil
+            } else if type == .keyUp, let swallowed = swallowedRecordingKeyCode, swallowed == keyCode {
+                swallowedRecordingKeyCode = nil
+                stateLock.unlock()
+                return nil
+            }
+            stateLock.unlock()
         }
 
         let config = PliwClickConfig.shared.snapshot

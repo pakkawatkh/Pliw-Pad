@@ -12,6 +12,7 @@ struct ShortcutRecorderButton: View {
 
     @State private var isRecording = false
     @State private var eventMonitor: Any?
+    @State private var usingGlobalTap = false
 
     var body: some View {
         HStack(spacing: 8) {
@@ -64,6 +65,33 @@ struct ShortcutRecorderButton: View {
         stopRecording()
         isRecording = true
 
+        // Prefer HID-level CGEventTap interception so macOS system hotkeys (e.g. ⌘⌃⇧4 Screenshot)
+        // are captured and swallowed before macOS executes them.
+        if InputController.shared.beginShortcutRecording({ keyCode, cgFlags, chars in
+            if keyCode == 53 && cgFlags.isEmpty {
+                stopRecording()
+                return
+            }
+
+            let nsFlags = Self.nsModifierFlags(from: cgFlags)
+            let label = Self.formatShortcut(
+                keyCode: keyCode,
+                flags: nsFlags,
+                charactersIgnoringModifiers: chars
+            )
+            let recorded = ShortcutBinding(
+                keyCode: keyCode,
+                modifiers: cgFlags.rawValue,
+                displayLabel: label
+            )
+            onChange(recorded)
+            stopRecording()
+        }) {
+            usingGlobalTap = true
+            return
+        }
+
+        // Fallback when Accessibility permission is not yet granted
         eventMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             // Escape cancels recording
             if event.keyCode == 53 && event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty {
@@ -86,10 +114,23 @@ struct ShortcutRecorderButton: View {
 
     private func stopRecording() {
         isRecording = false
+        if usingGlobalTap {
+            InputController.shared.endShortcutRecording()
+            usingGlobalTap = false
+        }
         if let monitor = eventMonitor {
             NSEvent.removeMonitor(monitor)
             eventMonitor = nil
         }
+    }
+
+    private static func nsModifierFlags(from flags: CGEventFlags) -> NSEvent.ModifierFlags {
+        var result: NSEvent.ModifierFlags = []
+        if flags.contains(.maskControl) { result.insert(.control) }
+        if flags.contains(.maskAlternate) { result.insert(.option) }
+        if flags.contains(.maskShift) { result.insert(.shift) }
+        if flags.contains(.maskCommand) { result.insert(.command) }
+        return result
     }
 
     private static func cgEventFlags(from flags: NSEvent.ModifierFlags) -> CGEventFlags {
