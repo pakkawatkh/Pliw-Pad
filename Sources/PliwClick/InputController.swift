@@ -11,10 +11,15 @@ final class InputController {
 
     private let stateLock = NSLock()
     private let tapRecognizer = TapGestureRecognizer()
+    private let doubleClickTracker = MultiFingerDoubleClickTracker()
     private let edgeRecognizer = EdgeSlideRecognizer()
     private let drawRecognizer = DrawGestureRecognizer()
     private var isTargetFingersDown = false
     private var convertedDragActive = false
+    private var deferredPhysicalClickActive = false
+    private var deferredPhysicalClickDownLocation: CGPoint = .zero
+    private var suppressingDoubleClickUp = false
+    private var pendingSingleClickWorkItem: DispatchWorkItem?
     private var isEdgeSlideSuppressingPointer = false
     private var isDrawGestureSuppressingPointer = false
     private var isCursorLocked = false
@@ -74,6 +79,7 @@ final class InputController {
     func restartListeners() {
         logger.info("Restarting pliw-click listeners...")
         releaseCursorLock()
+        cancelPendingDoubleClick()
         drawRecognizer.reset()
         drawOverlayController?.hide()
         autoscrollEngine?.forceStop()
@@ -152,6 +158,7 @@ final class InputController {
             edgeRecognizer.reset()
             drawRecognizer.reset()
             stateLock.unlock()
+            cancelPendingDoubleClick()
             updateCursorLock(shouldLock: false, anchorPoint: nil)
             DispatchQueue.main.async { [weak self] in
                 self?.drawOverlayController?.hide()
@@ -170,6 +177,7 @@ final class InputController {
             edgeRecognizer.reset()
             drawRecognizer.reset()
             stateLock.unlock()
+            cancelPendingDoubleClick()
             updateCursorLock(shouldLock: false, anchorPoint: nil)
             DispatchQueue.main.async { [weak self] in
                 self?.drawOverlayController?.hide()
@@ -296,14 +304,77 @@ final class InputController {
         }
 
         if result.shouldTriggerTapMiddleClick && !edgeResult.isEdgeSlideActive {
+            let location = CGEvent(source: nil)?.location ?? .zero
+            handleMultiFingerClickCompletion(at: location, timestamp: now, config: config)
+        }
+    }
+
+    private func cancelPendingDoubleClick() {
+        stateLock.lock()
+        doubleClickTracker.cancelPending()
+        deferredPhysicalClickActive = false
+        suppressingDoubleClickUp = false
+        let workItem = pendingSingleClickWorkItem
+        pendingSingleClickWorkItem = nil
+        stateLock.unlock()
+        workItem?.cancel()
+    }
+
+    private func handleMultiFingerClickCompletion(at location: CGPoint, timestamp: TimeInterval, config: ConfigSnapshot) {
+        if autoscrollEngine?.isActive == true {
+            cancelPendingDoubleClick()
             DispatchQueue.main.async { [weak self] in
-                self?.handleTapMiddleClick(config: config)
+                self?.autoscrollEngine?.forceStop()
+            }
+            return
+        }
+
+        stateLock.lock()
+        let outcome = doubleClickTracker.registerClick(at: timestamp, config: config)
+        let oldWorkItem = pendingSingleClickWorkItem
+        if case .deferSingleMiddleClick = outcome {
+            // Replaced with new work item below
+        } else {
+            pendingSingleClickWorkItem = nil
+        }
+        stateLock.unlock()
+
+        oldWorkItem?.cancel()
+
+        switch outcome {
+        case .emitSingleMiddleClickImmediately:
+            DispatchQueue.main.async { [weak self] in
+                self?.executeMiddleClick(at: location, config: config)
+            }
+
+        case .deferSingleMiddleClick(let scheduledAt):
+            let workItem = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                self.stateLock.lock()
+                let shouldEmit = self.doubleClickTracker.consumePendingIfMatching(scheduledAt: scheduledAt)
+                if shouldEmit {
+                    self.pendingSingleClickWorkItem = nil
+                }
+                self.stateLock.unlock()
+                if shouldEmit {
+                    self.executeMiddleClick(at: location, config: config)
+                }
+            }
+            stateLock.lock()
+            pendingSingleClickWorkItem = workItem
+            stateLock.unlock()
+            DispatchQueue.main.asyncAfter(deadline: .now() + config.doubleClickIntervalSec, execute: workItem)
+
+        case .triggerDoubleClickShortcut:
+            if let shortcut = config.doubleClickShortcut {
+                DispatchQueue.main.async {
+                    EdgeActionExecutor.shared.postKeyboardShortcut(keyCode: shortcut.keyCode, modifiers: shortcut.modifiers)
+                }
             }
         }
     }
 
-    private func handleTapMiddleClick(config: ConfigSnapshot) {
-        let location = CGEvent(source: nil)?.location ?? .zero
+    private func executeMiddleClick(at location: CGPoint, config: ConfigSnapshot) {
         let frontmost = AppInspector.frontmostBundleID()
         let autoscrollAllowed = config.autoscrollEnabled
             && !(frontmost.map { config.autoscrollIgnoredBundles.contains($0) } ?? false)
@@ -323,6 +394,21 @@ final class InputController {
         }
 
         AutoscrollEngine.postSyntheticMiddleClick(at: location)
+    }
+
+    private static func postSyntheticMiddleDown(at location: CGPoint) {
+        let source = CGEventSource(stateID: .hidSystemState)
+        guard let down = CGEvent(
+            mouseEventSource: source,
+            mouseType: .otherMouseDown,
+            mouseCursorPosition: location,
+            mouseButton: .center
+        ) else {
+            return
+        }
+        down.setIntegerValueField(.mouseEventButtonNumber, value: kCenterButton)
+        down.setIntegerValueField(.eventSourceUserData, value: kPliwSyntheticEventTag)
+        down.post(tap: .cghidEventTap)
     }
 
     private func registerMultitouchDevices() {
@@ -510,17 +596,45 @@ final class InputController {
 
         // 1. Trackpad Multi-Finger Click & Middle-Drag conversion
         if type == .leftMouseDown || type == .rightMouseDown {
+            let now = ProcessInfo.processInfo.systemUptime
+            let doubleClickFeatureActive = config.doubleClickShortcutEnabled
+                && config.doubleClickShortcut != nil
+                && !(autoscrollEngine?.isActive ?? false)
+            var isSecondClickInWindow = false
+            var shouldDeferPhysicalClick = false
+
             stateLock.lock()
             drawRecognizer.cancel()
             let fingersReady = isTargetFingersDown
             if fingersReady {
-                convertedDragActive = true
                 isTargetFingersDown = false
-                tapRecognizer.recordNaturalMiddleClick(at: ProcessInfo.processInfo.systemUptime)
+                tapRecognizer.recordNaturalMiddleClick(at: now)
+                if doubleClickFeatureActive {
+                    if doubleClickTracker.isWithinDoubleClickWindow(at: now, config: config) {
+                        isSecondClickInWindow = true
+                        suppressingDoubleClickUp = true
+                        deferredPhysicalClickActive = false
+                        convertedDragActive = false
+                    } else {
+                        shouldDeferPhysicalClick = true
+                        deferredPhysicalClickActive = true
+                        deferredPhysicalClickDownLocation = event.location
+                        convertedDragActive = false
+                    }
+                } else {
+                    convertedDragActive = true
+                }
             }
             stateLock.unlock()
 
             if fingersReady {
+                if isSecondClickInWindow {
+                    handleMultiFingerClickCompletion(at: event.location, timestamp: now, config: config)
+                    return nil
+                }
+                if shouldDeferPhysicalClick {
+                    return nil
+                }
                 if autoscrollAllowed && autoscrollEngine.handleMiddleDown(at: event.location, bundleID: frontmost, config: config) {
                     return nil
                 }
@@ -528,6 +642,7 @@ final class InputController {
                 event.setIntegerValueField(.mouseEventButtonNumber, value: Self.kCenterButton)
                 return Unmanaged.passUnretained(event)
             } else {
+                cancelPendingDoubleClick()
                 // Normal left/right click cancels active toggle autoscroll
                 if autoscrollEngine.handleCancelTrigger() {
                     return nil
@@ -538,8 +653,34 @@ final class InputController {
 
         if type == .leftMouseDragged || type == .rightMouseDragged {
             stateLock.lock()
+            let isSuppressed = suppressingDoubleClickUp
+            let isDeferred = deferredPhysicalClickActive
+            let downLocation = deferredPhysicalClickDownLocation
+            var promotedToDrag = false
+            if isDeferred {
+                let dx = event.location.x - downLocation.x
+                let dy = event.location.y - downLocation.y
+                if hypot(dx, dy) > 6.0 {
+                    deferredPhysicalClickActive = false
+                    convertedDragActive = true
+                    promotedToDrag = true
+                }
+            }
             let isConverted = convertedDragActive
             stateLock.unlock()
+
+            if isSuppressed {
+                return nil
+            }
+            if isDeferred && !promotedToDrag {
+                return nil
+            }
+            if promotedToDrag {
+                if autoscrollAllowed && autoscrollEngine.handleMiddleDown(at: downLocation, bundleID: frontmost, config: config) {
+                    return nil
+                }
+                Self.postSyntheticMiddleDown(at: downLocation)
+            }
 
             if isConverted {
                 if autoscrollEngine.isActive {
@@ -555,11 +696,31 @@ final class InputController {
 
         if type == .leftMouseUp || type == .rightMouseUp {
             stateLock.lock()
+            let isSuppressed = suppressingDoubleClickUp
+            if isSuppressed {
+                suppressingDoubleClickUp = false
+            }
+            let isDeferred = deferredPhysicalClickActive
+            if isDeferred {
+                deferredPhysicalClickActive = false
+            }
             let isConverted = convertedDragActive
             if isConverted {
                 convertedDragActive = false
             }
             stateLock.unlock()
+
+            if isSuppressed {
+                return nil
+            }
+            if isDeferred {
+                handleMultiFingerClickCompletion(
+                    at: event.location,
+                    timestamp: ProcessInfo.processInfo.systemUptime,
+                    config: config
+                )
+                return nil
+            }
 
             if isConverted {
                 if autoscrollAllowed && autoscrollEngine.handleMiddleUp(at: event.location, config: config) {
@@ -624,6 +785,7 @@ final class InputController {
             self.currentModifierFlagsRaw = 0
             self.stateLock.unlock()
             self.releaseCursorLock()
+            self.cancelPendingDoubleClick()
             self.drawRecognizer.reset()
             Task { @MainActor [weak self] in
                 self?.drawOverlayController?.hide()
@@ -651,6 +813,7 @@ final class InputController {
             queue: .main
         ) { [weak self] _ in
             // Cancel toggle autoscroll cleanly when switching apps
+            self?.cancelPendingDoubleClick()
             self?.autoscrollEngine?.forceStop()
         }
 

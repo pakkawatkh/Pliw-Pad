@@ -177,6 +177,44 @@ private struct TrackpadSettingsTab: View {
                 Toggle(L10n.t("แตะเพื่อคลิกกลาง", "Tap to Click", lang: lang), isOn: $config.tapToClick)
             }
 
+            Section(L10n.t("ดับเบิลคลิก \(config.minimumFingers) นิ้ว", "\(config.minimumFingers)-Finger Double-Click", lang: lang)) {
+                Toggle(
+                    L10n.t(
+                        "ดับเบิลคลิก \(config.minimumFingers) นิ้วเป็นคีย์ลัด",
+                        "\(config.minimumFingers)-Finger Double-Click Shortcut",
+                        lang: lang
+                    ),
+                    isOn: $config.doubleClickShortcutEnabled
+                )
+
+                if config.doubleClickShortcutEnabled {
+                    ShortcutRecorderButton(
+                        title: L10n.t("คีย์ลัด", "Shortcut", lang: lang),
+                        binding: config.doubleClickShortcut,
+                        lang: lang
+                    ) { newBinding in
+                        config.doubleClickShortcut = newBinding
+                    }
+
+                    HStack {
+                        Text(L10n.t("ช่วงเวลาดับเบิลคลิก", "Double-Click Window", lang: lang))
+                        Slider(value: $config.doubleClickIntervalMs, in: 200...500, step: 25)
+                        Text("\(Int(config.doubleClickIntervalMs)) ms")
+                            .monospacedDigit()
+                            .foregroundColor(.secondary)
+                            .frame(width: 52, alignment: .trailing)
+                    }
+
+                    Text(L10n.t(
+                        "แตะหรือคลิก \(config.minimumFingers) นิ้วติดกัน 2 ครั้งเพื่อเรียกคีย์ลัด (คลิกครั้งเดียวจะหน่วงรอเล็กน้อย)",
+                        "Tap or click \(config.minimumFingers) fingers twice to trigger the shortcut (single-click waits briefly).",
+                        lang: lang
+                    ))
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                }
+            }
+
             Section(L10n.t("ความแม่นยำ", "Precision", lang: lang)) {
                 HStack {
                     Text(L10n.t("เวลาแตะสูงสุด", "Tap Duration", lang: lang))

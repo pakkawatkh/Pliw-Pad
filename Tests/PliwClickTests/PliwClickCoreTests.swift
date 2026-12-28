@@ -193,6 +193,96 @@ final class PliwClickCoreTests: XCTestCase {
         XCTAssertFalse(release.shouldTriggerTapMiddleClick)
     }
 
+    // MARK: - MultiFingerDoubleClickTracker Tests
+
+    func testDoubleClickTrackerEmitsImmediatelyWhenDisabledOrUnbound() {
+        let tracker = MultiFingerDoubleClickTracker()
+        let disabledConfig = ConfigSnapshot(doubleClickShortcutEnabled: false, doubleClickShortcut: nil)
+        XCTAssertEqual(
+            tracker.registerClick(at: 10.0, config: disabledConfig),
+            .emitSingleMiddleClickImmediately
+        )
+
+        let enabledWithoutShortcut = ConfigSnapshot(doubleClickShortcutEnabled: true, doubleClickShortcut: nil)
+        XCTAssertEqual(
+            tracker.registerClick(at: 10.1, config: enabledWithoutShortcut),
+            .emitSingleMiddleClickImmediately
+        )
+    }
+
+    func testDoubleClickTrackerTriggersShortcutWithinWindow() {
+        let tracker = MultiFingerDoubleClickTracker()
+        let shortcut = ShortcutBinding(keyCode: 13, modifiers: CGEventFlags.maskCommand.rawValue, displayLabel: "⌘W")
+        let config = ConfigSnapshot(
+            doubleClickShortcutEnabled: true,
+            doubleClickShortcut: shortcut,
+            doubleClickIntervalSec: 0.35
+        )
+
+        XCTAssertEqual(tracker.registerClick(at: 10.0, config: config), .deferSingleMiddleClick(scheduledAt: 10.0))
+        XCTAssertTrue(tracker.isWithinDoubleClickWindow(at: 10.20, config: config))
+        XCTAssertEqual(tracker.registerClick(at: 10.20, config: config), .triggerDoubleClickShortcut)
+        XCTAssertFalse(tracker.hasPendingClick)
+        XCTAssertFalse(tracker.consumePendingIfMatching(scheduledAt: 10.0))
+    }
+
+    func testDoubleClickTrackerEmitsSingleClickAfterWindowExpires() {
+        let tracker = MultiFingerDoubleClickTracker()
+        let shortcut = ShortcutBinding(keyCode: 13, modifiers: CGEventFlags.maskCommand.rawValue, displayLabel: "⌘W")
+        let config = ConfigSnapshot(
+            doubleClickShortcutEnabled: true,
+            doubleClickShortcut: shortcut,
+            doubleClickIntervalSec: 0.35
+        )
+
+        XCTAssertEqual(tracker.registerClick(at: 20.0, config: config), .deferSingleMiddleClick(scheduledAt: 20.0))
+        XCTAssertTrue(tracker.consumePendingIfMatching(scheduledAt: 20.0))
+        XCTAssertFalse(tracker.hasPendingClick)
+        XCTAssertFalse(tracker.consumePendingIfMatching(scheduledAt: 20.0))
+    }
+
+    func testDoubleClickTrackerStartsFreshPendingAfterIntervalExceeded() {
+        let tracker = MultiFingerDoubleClickTracker()
+        let shortcut = ShortcutBinding(keyCode: 13, modifiers: CGEventFlags.maskCommand.rawValue, displayLabel: "⌘W")
+        let config = ConfigSnapshot(
+            doubleClickShortcutEnabled: true,
+            doubleClickShortcut: shortcut,
+            doubleClickIntervalSec: 0.30
+        )
+
+        XCTAssertEqual(tracker.registerClick(at: 30.0, config: config), .deferSingleMiddleClick(scheduledAt: 30.0))
+        XCTAssertFalse(tracker.isWithinDoubleClickWindow(at: 30.45, config: config))
+        XCTAssertEqual(tracker.registerClick(at: 30.45, config: config), .deferSingleMiddleClick(scheduledAt: 30.45))
+        XCTAssertFalse(tracker.consumePendingIfMatching(scheduledAt: 30.0))
+        XCTAssertTrue(tracker.consumePendingIfMatching(scheduledAt: 30.45))
+    }
+
+    func testDoubleClickConfigPersistenceAndReset() {
+        let suiteName = "com.local.pliw-click.tests.doubleclick.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let shortcut = ShortcutBinding(keyCode: 49, modifiers: CGEventFlags.maskCommand.rawValue, displayLabel: "⌘Space")
+        let config = PliwClickConfig(defaults: defaults)
+        config.doubleClickShortcutEnabled = true
+        config.doubleClickShortcut = shortcut
+        config.doubleClickIntervalMs = 400.0
+
+        XCTAssertTrue(config.snapshot.doubleClickShortcutEnabled)
+        XCTAssertEqual(config.snapshot.doubleClickShortcut, shortcut)
+        XCTAssertEqual(config.snapshot.doubleClickIntervalSec, 0.40, accuracy: 0.0001)
+
+        let reloaded = PliwClickConfig(defaults: defaults)
+        XCTAssertTrue(reloaded.doubleClickShortcutEnabled)
+        XCTAssertEqual(reloaded.doubleClickShortcut, shortcut)
+        XCTAssertEqual(reloaded.doubleClickIntervalMs, 400.0, accuracy: 0.0001)
+
+        reloaded.resetDefaults()
+        XCTAssertFalse(reloaded.doubleClickShortcutEnabled)
+        XCTAssertNil(reloaded.doubleClickShortcut)
+        XCTAssertEqual(reloaded.doubleClickIntervalMs, 350.0, accuracy: 0.0001)
+    }
+
     // MARK: - VersionComparator & Config Tests
 
     func testVersionComparator() {

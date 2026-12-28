@@ -166,3 +166,58 @@ public final class TapGestureRecognizer {
         return true
     }
 }
+
+public enum MultiFingerClickOutcome: Equatable, Sendable {
+    case emitSingleMiddleClickImmediately
+    case deferSingleMiddleClick(scheduledAt: TimeInterval)
+    case triggerDoubleClickShortcut
+}
+
+/// Pure state machine that disambiguates single multi-finger middle-clicks from
+/// multi-finger double-clicks bound to a custom keyboard shortcut.
+public final class MultiFingerDoubleClickTracker {
+    private var pendingClickTimestamp: TimeInterval?
+
+    public init() {}
+
+    public var hasPendingClick: Bool {
+        pendingClickTimestamp != nil
+    }
+
+    public func isWithinDoubleClickWindow(at timestamp: TimeInterval, config: ConfigSnapshot) -> Bool {
+        guard config.doubleClickShortcutEnabled,
+              config.doubleClickShortcut != nil,
+              let pending = pendingClickTimestamp else {
+            return false
+        }
+        return (timestamp - pending) <= config.doubleClickIntervalSec
+    }
+
+    public func registerClick(at timestamp: TimeInterval, config: ConfigSnapshot) -> MultiFingerClickOutcome {
+        guard config.doubleClickShortcutEnabled, config.doubleClickShortcut != nil else {
+            pendingClickTimestamp = nil
+            return .emitSingleMiddleClickImmediately
+        }
+
+        if let pending = pendingClickTimestamp,
+           (timestamp - pending) <= config.doubleClickIntervalSec {
+            pendingClickTimestamp = nil
+            return .triggerDoubleClickShortcut
+        }
+
+        pendingClickTimestamp = timestamp
+        return .deferSingleMiddleClick(scheduledAt: timestamp)
+    }
+
+    public func consumePendingIfMatching(scheduledAt: TimeInterval) -> Bool {
+        guard let pending = pendingClickTimestamp, pending == scheduledAt else {
+            return false
+        }
+        pendingClickTimestamp = nil
+        return true
+    }
+
+    public func cancelPending() {
+        pendingClickTimestamp = nil
+    }
+}
