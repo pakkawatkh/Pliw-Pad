@@ -89,7 +89,21 @@ public struct ConfigSnapshot: Sendable, Equatable {
     public var drawBindings: [DrawGestureBinding]
     public var doubleClickShortcutEnabled: Bool
     public var doubleClickShortcut: ShortcutBinding?
+    public var doubleClickAction: DrawGestureAction?
     public var doubleClickIntervalSec: TimeInterval
+
+    public var effectiveDoubleClickAction: DrawGestureAction? {
+        if let doubleClickAction {
+            if case .insertText(let text) = doubleClickAction, text.isEmpty {
+                return nil
+            }
+            return doubleClickAction
+        }
+        if let doubleClickShortcut {
+            return .customShortcut(doubleClickShortcut)
+        }
+        return nil
+    }
 
     public func isDrawTriggerHeld(cgFlagsRaw: UInt64, pressedKeyCodes: Set<UInt16> = []) -> Bool {
         if let custom = drawTriggerCustomShortcut {
@@ -131,6 +145,7 @@ public struct ConfigSnapshot: Sendable, Equatable {
         drawBindings: [DrawGestureBinding] = DrawGestureBinding.defaults,
         doubleClickShortcutEnabled: Bool = false,
         doubleClickShortcut: ShortcutBinding? = nil,
+        doubleClickAction: DrawGestureAction? = nil,
         doubleClickIntervalSec: TimeInterval = 0.35
     ) {
         self.isEnabled = isEnabled
@@ -165,6 +180,7 @@ public struct ConfigSnapshot: Sendable, Equatable {
         self.drawBindings = drawBindings
         self.doubleClickShortcutEnabled = doubleClickShortcutEnabled
         self.doubleClickShortcut = doubleClickShortcut
+        self.doubleClickAction = doubleClickAction
         self.doubleClickIntervalSec = doubleClickIntervalSec
     }
 }
@@ -210,6 +226,7 @@ public final class PliwClickConfig: ObservableObject {
         static let drawBindings = "drawBindings"
         static let doubleClickShortcutEnabled = "doubleClickShortcutEnabled"
         static let doubleClickShortcut = "doubleClickShortcut"
+        static let doubleClickAction = "doubleClickAction"
         static let doubleClickIntervalMs = "doubleClickIntervalMs"
     }
 
@@ -245,6 +262,7 @@ public final class PliwClickConfig: ObservableObject {
     @Published public var drawBindings: [DrawGestureBinding] { didSet { saveAndSync() } }
     @Published public var doubleClickShortcutEnabled: Bool { didSet { saveAndSync() } }
     @Published public var doubleClickShortcut: ShortcutBinding? { didSet { saveAndSync() } }
+    @Published public var doubleClickAction: DrawGestureAction? { didSet { saveAndSync() } }
     @Published public var doubleClickIntervalMs: Double { didSet { saveAndSync() } }
 
     public var onChange: ((ConfigSnapshot) -> Void)?
@@ -324,6 +342,15 @@ public final class PliwClickConfig: ObservableObject {
         } else {
             loadedDblClickShortcut = nil
         }
+        let loadedDblClickAction: DrawGestureAction?
+        if let rawActionData = defaults.data(forKey: Keys.doubleClickAction),
+           let decoded = try? JSONDecoder().decode(DrawGestureAction.self, from: rawActionData) {
+            loadedDblClickAction = decoded
+        } else if let legacyShortcut = loadedDblClickShortcut {
+            loadedDblClickAction = .customShortcut(legacyShortcut)
+        } else {
+            loadedDblClickAction = nil
+        }
         let dblClickInterval = max(150.0, min(600.0, defaults.object(forKey: Keys.doubleClickIntervalMs) as? Double ?? 350.0))
 
         self.language = lang
@@ -358,6 +385,7 @@ public final class PliwClickConfig: ObservableObject {
         self.drawBindings = loadedDrawBindings
         self.doubleClickShortcutEnabled = dblClickEnabled
         self.doubleClickShortcut = loadedDblClickShortcut
+        self.doubleClickAction = loadedDblClickAction
         self.doubleClickIntervalMs = dblClickInterval
 
         self._snapshot = ConfigSnapshot(
@@ -392,6 +420,7 @@ public final class PliwClickConfig: ObservableObject {
             drawBindings: loadedDrawBindings,
             doubleClickShortcutEnabled: dblClickEnabled,
             doubleClickShortcut: loadedDblClickShortcut,
+            doubleClickAction: loadedDblClickAction,
             doubleClickIntervalSec: dblClickInterval / 1000.0
         )
     }
@@ -452,6 +481,7 @@ public final class PliwClickConfig: ObservableObject {
         drawBindings = DrawGestureBinding.defaults
         doubleClickShortcutEnabled = false
         doubleClickShortcut = nil
+        doubleClickAction = nil
         doubleClickIntervalMs = 350.0
     }
 
@@ -512,6 +542,12 @@ public final class PliwClickConfig: ObservableObject {
         } else {
             defaults.removeObject(forKey: Keys.doubleClickShortcut)
         }
+        if let action = doubleClickAction,
+           let encodedAction = try? JSONEncoder().encode(action) {
+            defaults.set(encodedAction, forKey: Keys.doubleClickAction)
+        } else {
+            defaults.removeObject(forKey: Keys.doubleClickAction)
+        }
         defaults.set(doubleClickIntervalMs, forKey: Keys.doubleClickIntervalMs)
 
         let snap = ConfigSnapshot(
@@ -546,6 +582,7 @@ public final class PliwClickConfig: ObservableObject {
             drawBindings: drawBindings,
             doubleClickShortcutEnabled: doubleClickShortcutEnabled,
             doubleClickShortcut: doubleClickShortcut,
+            doubleClickAction: doubleClickAction,
             doubleClickIntervalSec: doubleClickIntervalMs / 1000.0
         )
 

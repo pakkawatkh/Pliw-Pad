@@ -280,7 +280,43 @@ final class PliwClickCoreTests: XCTestCase {
         reloaded.resetDefaults()
         XCTAssertFalse(reloaded.doubleClickShortcutEnabled)
         XCTAssertNil(reloaded.doubleClickShortcut)
+        XCTAssertNil(reloaded.doubleClickAction)
         XCTAssertEqual(reloaded.doubleClickIntervalMs, 350.0, accuracy: 0.0001)
+    }
+
+    func testDoubleClickActionTypesPersistenceAndTrackerSupport() {
+        let suiteName = "com.local.pliw-click.tests.doubleclickaction.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let config = PliwClickConfig(defaults: defaults)
+        config.doubleClickShortcutEnabled = true
+
+        let appAction: DrawGestureAction = .openApp(
+            bundleIdentifier: "com.apple.Terminal",
+            appPath: "/System/Applications/Utilities/Terminal.app",
+            appName: "Terminal"
+        )
+        config.doubleClickAction = appAction
+        XCTAssertEqual(config.snapshot.effectiveDoubleClickAction, appAction)
+
+        let reloadedApp = PliwClickConfig(defaults: defaults)
+        XCTAssertEqual(reloadedApp.doubleClickAction, appAction)
+
+        let tracker = MultiFingerDoubleClickTracker()
+        XCTAssertEqual(tracker.registerClick(at: 1.0, config: reloadedApp.snapshot), .deferSingleMiddleClick(scheduledAt: 1.0))
+        XCTAssertEqual(tracker.registerClick(at: 1.2, config: reloadedApp.snapshot), .triggerDoubleClickShortcut)
+
+        reloadedApp.doubleClickAction = .quickAction(.screenshotCopy)
+        XCTAssertEqual(PliwClickConfig(defaults: defaults).doubleClickAction, .quickAction(.screenshotCopy))
+
+        reloadedApp.doubleClickAction = .insertText("hello")
+        XCTAssertEqual(PliwClickConfig(defaults: defaults).doubleClickAction, .insertText("hello"))
+
+        // Empty insertText should not delay single middle-clicks
+        let emptyTextSnap = ConfigSnapshot(doubleClickShortcutEnabled: true, doubleClickAction: .insertText(""))
+        XCTAssertNil(emptyTextSnap.effectiveDoubleClickAction)
+        XCTAssertEqual(tracker.registerClick(at: 5.0, config: emptyTextSnap), .emitSingleMiddleClickImmediately)
     }
 
     // MARK: - VersionComparator & Config Tests

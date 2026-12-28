@@ -387,9 +387,9 @@ final class InputController {
             DispatchQueue.main.asyncAfter(deadline: .now() + config.doubleClickIntervalSec, execute: workItem)
 
         case .triggerDoubleClickShortcut:
-            if let shortcut = config.doubleClickShortcut {
+            if let action = config.effectiveDoubleClickAction {
                 DispatchQueue.main.async {
-                    EdgeActionExecutor.shared.postKeyboardShortcut(keyCode: shortcut.keyCode, modifiers: shortcut.modifiers)
+                    DrawGestureExecutor.shared.execute(action)
                 }
             }
         }
@@ -647,7 +647,7 @@ final class InputController {
         if type == .leftMouseDown || type == .rightMouseDown {
             let now = ProcessInfo.processInfo.systemUptime
             let doubleClickFeatureActive = config.doubleClickShortcutEnabled
-                && config.doubleClickShortcut != nil
+                && config.effectiveDoubleClickAction != nil
                 && !(autoscrollEngine?.isActive ?? false)
             var isSecondClickInWindow = false
             var shouldDeferPhysicalClick = false

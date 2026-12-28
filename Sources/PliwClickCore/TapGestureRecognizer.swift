@@ -186,7 +186,7 @@ public final class MultiFingerDoubleClickTracker {
 
     public func isWithinDoubleClickWindow(at timestamp: TimeInterval, config: ConfigSnapshot) -> Bool {
         guard config.doubleClickShortcutEnabled,
-              config.doubleClickShortcut != nil,
+              config.effectiveDoubleClickAction != nil,
               let pending = pendingClickTimestamp else {
             return false
         }
@@ -194,7 +194,7 @@ public final class MultiFingerDoubleClickTracker {
     }
 
     public func registerClick(at timestamp: TimeInterval, config: ConfigSnapshot) -> MultiFingerClickOutcome {
-        guard config.doubleClickShortcutEnabled, config.doubleClickShortcut != nil else {
+        guard config.doubleClickShortcutEnabled, config.effectiveDoubleClickAction != nil else {
             pendingClickTimestamp = nil
             return .emitSingleMiddleClickImmediately
         }

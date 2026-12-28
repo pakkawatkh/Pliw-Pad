@@ -2,7 +2,7 @@
 
 Native macOS trackpad and mouse utility adding 4-edge trackpad sliders, multi-finger middle-click and middle-drag, and browser autoscroll.
 
-- **Latest Release:** `v2.3.2`
+- **Latest Release:** `v2.4.0`
 - **Download:** [pliw-pad-Installer.dmg (2.0 MB)](https://pakkawatkh.github.io/public/pliw-pad/pliw-pad-Installer.dmg)
 - **Website:** [https://pakkawatkh.github.io/public/pliw-pad/](https://pakkawatkh.github.io/public/pliw-pad/)
 - **Platform:** macOS 13.0+ (Apple Silicon & Intel)
@@ -15,7 +15,7 @@ Native macOS trackpad and mouse utility adding 4-edge trackpad sliders, multi-fi
 - **Quick Presets & Custom Shortcuts:** Built-in actions for system volume, screen brightness, keyboard backlight, media tracks, zoom, tab switching, mouse side-button Forward/Back (works in IDEs and browsers), or any custom keyboard shortcut pair.
 - **Cursor Lock & Uniform Edge Widths:** Pins the cursor in place while sliding along an edge and compensates for trackpad aspect ratio so all 4 edges have the same physical width, with a live animated preview in Settings.
 - **Edge Palm Rejection:** Uses Multitouch contact ellipse geometry (Low / Balanced / Strict sensitivity), active touch-stage filtering, and a brief typing cooldown to prevent resting palms from triggering edge actions.
-- **Multi-Finger Middle-Click, Middle-Drag & Double-Click Shortcut:** 3-finger (configurable 2–10 fingers) trackpad click or tap for standard middle-click and full middle-drag, plus an optional multi-finger double-click or double-tap custom keyboard shortcut with an adjustable timing window.
+- **Multi-Finger Middle-Click, Middle-Drag & Double-Click Actions:** 3-finger (configurable 2–10 fingers) trackpad click or tap for standard middle-click and full middle-drag, plus an optional multi-finger double-click or double-tap action supporting opening apps, built-in quick actions, custom keyboard shortcuts, or text snippet insertion with an adjustable timing window.
 - **Browser-Only 360° Autoscroll:** Smooth autoscroll on empty webpage areas without hijacking links, tabs, buttons, or non-browser apps.
 - **Bilingual UI & One-Click Updates:** Supports English and Thai with built-in update checking.
 

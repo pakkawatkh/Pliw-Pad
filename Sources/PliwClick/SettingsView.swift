@@ -1,6 +1,7 @@
 import AppKit
 import ServiceManagement
 import SwiftUI
+import UniformTypeIdentifiers
 import PliwClickCore
 
 struct SettingsView: View {
@@ -180,21 +181,15 @@ private struct TrackpadSettingsTab: View {
             Section(L10n.t("ดับเบิลคลิก \(config.minimumFingers) นิ้ว", "\(config.minimumFingers)-Finger Double-Click", lang: lang)) {
                 Toggle(
                     L10n.t(
-                        "ดับเบิลคลิก \(config.minimumFingers) นิ้วเป็นคีย์ลัด",
-                        "\(config.minimumFingers)-Finger Double-Click Shortcut",
+                        "ดับเบิลคลิก \(config.minimumFingers) นิ้วสั่งงาน",
+                        "\(config.minimumFingers)-Finger Double-Click Action",
                         lang: lang
                     ),
                     isOn: $config.doubleClickShortcutEnabled
                 )
 
                 if config.doubleClickShortcutEnabled {
-                    ShortcutRecorderButton(
-                        title: L10n.t("คีย์ลัด", "Shortcut", lang: lang),
-                        binding: config.doubleClickShortcut,
-                        lang: lang
-                    ) { newBinding in
-                        config.doubleClickShortcut = newBinding
-                    }
+                    DoubleClickActionEditor(config: config, lang: lang)
 
                     HStack {
                         Text(L10n.t("ช่วงเวลาดับเบิลคลิก", "Double-Click Window", lang: lang))
@@ -206,8 +201,8 @@ private struct TrackpadSettingsTab: View {
                     }
 
                     Text(L10n.t(
-                        "แตะหรือคลิก \(config.minimumFingers) นิ้วติดกัน 2 ครั้งเพื่อเรียกคีย์ลัด (คลิกครั้งเดียวจะหน่วงรอเล็กน้อย)",
-                        "Tap or click \(config.minimumFingers) fingers twice to trigger the shortcut (single-click waits briefly).",
+                        "แตะหรือคลิก \(config.minimumFingers) นิ้วติดกัน 2 ครั้งเพื่อรันคำสั่ง (คลิกครั้งเดียวจะหน่วงรอเล็กน้อย)",
+                        "Tap or click \(config.minimumFingers) fingers twice to run the action (single-click waits briefly).",
                         lang: lang
                     ))
                     .font(.caption)
@@ -274,6 +269,169 @@ private struct TrackpadSettingsTab: View {
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+private struct DoubleClickActionEditor: View {
+    @ObservedObject var config: PliwClickConfig
+    let lang: AppLanguage
+
+    @State private var actionKind: Int = 2
+    @State private var appBundleID: String = "com.apple.Safari"
+    @State private var appPath: String? = "/Applications/Safari.app"
+    @State private var appName: String = "Safari"
+    @State private var quickAction: DrawQuickAction = .screenshotCopy
+    @State private var customShortcut: ShortcutBinding? = nil
+    @State private var textSnippet: String = ""
+    @State private var didLoadInitialState = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Picker(L10n.t("ประเภทคำสั่ง", "Action Type", lang: lang), selection: $actionKind) {
+                Text(L10n.t("เปิดแอป", "App", lang: lang)).tag(0)
+                Text(L10n.t("คำสั่งด่วน", "Quick", lang: lang)).tag(1)
+                Text(L10n.t("คีย์ลัด", "Shortcut", lang: lang)).tag(2)
+                Text(L10n.t("ข้อความ", "Text", lang: lang)).tag(3)
+            }
+            .pickerStyle(.segmented)
+            .onChange(of: actionKind) { _ in
+                guard didLoadInitialState else { return }
+                syncActionToConfig()
+            }
+
+            if actionKind == 0 {
+                HStack(spacing: 10) {
+                    if let path = appPath, FileManager.default.fileExists(atPath: path) {
+                        Image(nsImage: NSWorkspace.shared.icon(forFile: path))
+                            .resizable()
+                            .interpolation(.high)
+                            .frame(width: 24, height: 24)
+                    } else {
+                        Image(systemName: "app.badge")
+                            .font(.title3)
+                            .foregroundColor(.secondary)
+                    }
+
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(appName)
+                            .font(.subheadline.weight(.medium))
+                        Text(appBundleID)
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                    }
+
+                    Spacer()
+
+                    Button(L10n.t("เลือกแอป...", "Choose App...", lang: lang)) {
+                        chooseApplication()
+                    }
+                    .controlSize(.small)
+                }
+            } else if actionKind == 1 {
+                Picker(L10n.t("เลือกคำสั่ง", "Select Action", lang: lang), selection: $quickAction) {
+                    ForEach(DrawQuickAction.allCases) { item in
+                        Label(item.displayName(lang: lang), systemImage: item.systemImage)
+                            .tag(item)
+                    }
+                }
+                .onChange(of: quickAction) { _ in
+                    guard didLoadInitialState else { return }
+                    syncActionToConfig()
+                }
+            } else if actionKind == 2 {
+                ShortcutRecorderButton(
+                    title: L10n.t("คีย์ลัดที่จะทำงาน", "Shortcut", lang: lang),
+                    binding: customShortcut,
+                    lang: lang
+                ) { recorded in
+                    customShortcut = recorded
+                    syncActionToConfig()
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(L10n.t("ข้อความที่จะพิมพ์/วางอัตโนมัติ", "Text to insert", lang: lang))
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                    TextEditor(text: $textSnippet)
+                        .font(.system(.callout))
+                        .frame(height: 68)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .stroke(Color.secondary.opacity(0.28), lineWidth: 1)
+                        )
+                        .onChange(of: textSnippet) { _ in
+                            guard didLoadInitialState else { return }
+                            syncActionToConfig()
+                        }
+                }
+            }
+        }
+        .onAppear {
+            loadFromConfig()
+        }
+    }
+
+    private func loadFromConfig() {
+        let current = config.doubleClickAction ?? config.doubleClickShortcut.map { .customShortcut($0) }
+        if let current {
+            actionKind = current.kindIndex
+            switch current {
+            case .openApp(let bundleID, let path, let name):
+                appBundleID = bundleID
+                appPath = path
+                appName = name
+            case .quickAction(let quick):
+                quickAction = quick
+            case .customShortcut(let shortcut):
+                customShortcut = shortcut
+            case .insertText(let text):
+                textSnippet = text
+            }
+        } else {
+            actionKind = 2
+            customShortcut = nil
+        }
+        didLoadInitialState = true
+    }
+
+    private func syncActionToConfig() {
+        switch actionKind {
+        case 0:
+            config.doubleClickAction = .openApp(bundleIdentifier: appBundleID, appPath: appPath, appName: appName)
+            config.doubleClickShortcut = nil
+        case 1:
+            config.doubleClickAction = .quickAction(quickAction)
+            config.doubleClickShortcut = nil
+        case 2:
+            if let customShortcut {
+                config.doubleClickAction = .customShortcut(customShortcut)
+                config.doubleClickShortcut = customShortcut
+            } else {
+                config.doubleClickAction = nil
+                config.doubleClickShortcut = nil
+            }
+        default:
+            config.doubleClickAction = .insertText(textSnippet)
+            config.doubleClickShortcut = nil
+        }
+    }
+
+    private func chooseApplication() {
+        let panel = NSOpenPanel()
+        panel.title = L10n.t("เลือกแอปที่ต้องการเปิด", "Choose Application", lang: lang)
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.allowedContentTypes = [.application]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let bundle = Bundle(url: url)
+        appPath = url.path
+        appBundleID = bundle?.bundleIdentifier ?? ""
+        appName = url.deletingPathExtension().lastPathComponent
+        syncActionToConfig()
     }
 }
 

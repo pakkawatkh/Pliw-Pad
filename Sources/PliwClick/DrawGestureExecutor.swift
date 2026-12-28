@@ -10,7 +10,11 @@ final class DrawGestureExecutor {
     private init() {}
 
     func execute(_ binding: DrawGestureBinding) {
-        switch binding.action {
+        execute(binding.action)
+    }
+
+    func execute(_ action: DrawGestureAction) {
+        switch action {
         case .openApp(let bundleIdentifier, let appPath, let appName):
             openApplication(bundleIdentifier: bundleIdentifier, appPath: appPath, appName: appName)
 
