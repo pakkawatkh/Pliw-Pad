@@ -2,7 +2,7 @@
 
 Native macOS trackpad and mouse utility adding 4-edge trackpad sliders, multi-finger middle-click and middle-drag, and browser autoscroll.
 
-- **Latest Release:** `v2.3.0`
+- **Latest Release:** `v2.3.1`
 - **Download:** [pliw-pad-Installer.dmg (2.0 MB)](https://pakkawatkh.github.io/public/pliw-pad/pliw-pad-Installer.dmg)
 - **Website:** [https://pakkawatkh.github.io/public/pliw-pad/](https://pakkawatkh.github.io/public/pliw-pad/)
 - **Platform:** macOS 13.0+ (Apple Silicon & Intel)

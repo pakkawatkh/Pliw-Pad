@@ -25,7 +25,6 @@ private enum UpdateToastState {
 @MainActor
 private final class UpdateToastModel: ObservableObject {
     @Published var state: UpdateToastState = .upToDate(version: "1.0.0")
-    @Published var isVisible: Bool = false
     @Published var language: AppLanguage = PliwClickConfig.shared.language
     var onUpdate: (() -> Void)?
     var onDismiss: (() -> Void)?
@@ -135,7 +134,7 @@ private struct UpdateToastView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
-        .frame(width: 320, alignment: .leading)
+        .frame(width: 320, height: 64, alignment: .leading)
         .background(
             ZStack {
                 ToastGlassBackground()
@@ -154,15 +153,10 @@ private struct UpdateToastView: View {
                         lineWidth: 0.9
                     )
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .stroke(Color.black.opacity(colorScheme == .dark ? 0.40 : 0.12), lineWidth: 0.5)
+                    .strokeBorder(Color.black.opacity(colorScheme == .dark ? 0.40 : 0.12), lineWidth: 0.5)
             }
         )
-        .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.45 : 0.18), radius: 14, x: 0, y: 6)
-        .padding(14)
-        .offset(y: model.isVisible ? 0 : -12)
-        .scaleEffect(model.isVisible ? 1.0 : 0.94)
-        .opacity(model.isVisible ? 1.0 : 0.0)
-        .animation(.spring(response: 0.26, dampingFraction: 0.82), value: model.isVisible)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }
 
@@ -171,6 +165,7 @@ private final class UpdateToastController {
     private let model = UpdateToastModel()
     private var panel: NSPanel?
     private var dismissWorkItem: DispatchWorkItem?
+    private var isShowing = false
 
     func show(
         state: UpdateToastState,
@@ -188,11 +183,27 @@ private final class UpdateToastController {
         }
 
         let panel = ensurePanel()
-        positionTopRight(panel)
-        panel.orderFrontRegardless()
+        let targetOrigin = topRightOrigin(for: panel)
+        let wasShowing = isShowing && panel.isVisible && panel.alphaValue > 0.05
+        isShowing = true
 
-        DispatchQueue.main.async { [weak self] in
-            self?.model.isVisible = true
+        if !wasShowing {
+            panel.alphaValue = 0
+            panel.setFrameOrigin(NSPoint(x: targetOrigin.x, y: targetOrigin.y + 10))
+            panel.orderFrontRegardless()
+            panel.invalidateShadow()
+
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.22
+                ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                panel.animator().alphaValue = 1
+                panel.animator().setFrameOrigin(targetOrigin)
+            }
+        } else {
+            panel.setFrameOrigin(targetOrigin)
+            panel.alphaValue = 1
+            panel.orderFrontRegardless()
+            panel.invalidateShadow()
         }
 
         if let delay {
@@ -207,28 +218,37 @@ private final class UpdateToastController {
     func hide() {
         dismissWorkItem?.cancel()
         dismissWorkItem = nil
-        model.isVisible = false
+        isShowing = false
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.30) { [weak self] in
-            guard let self, !self.model.isVisible else { return }
-            self.panel?.orderOut(nil)
-        }
+        guard let panel else { return }
+        let currentOrigin = panel.frame.origin
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = 0.20
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            panel.animator().alphaValue = 0
+            panel.animator().setFrameOrigin(NSPoint(x: currentOrigin.x, y: currentOrigin.y + 8))
+        }, completionHandler: { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, !self.isShowing else { return }
+                self.panel?.orderOut(nil)
+            }
+        })
     }
 
-    private func positionTopRight(_ panel: NSPanel) {
-        guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+    private func topRightOrigin(for panel: NSPanel) -> NSPoint {
+        guard let screen = NSScreen.main ?? NSScreen.screens.first else { return .zero }
         let visible = screen.visibleFrame
         let size = panel.frame.size
-        let x = visible.maxX - size.width - 4
-        let y = visible.maxY - size.height - 2
-        panel.setFrameOrigin(NSPoint(x: x, y: y))
+        let x = visible.maxX - size.width - 14
+        let y = visible.maxY - size.height - 12
+        return NSPoint(x: x, y: y)
     }
 
     private func ensurePanel() -> NSPanel {
         if let existing = panel { return existing }
 
-        let width: CGFloat = 348
-        let height: CGFloat = 92
+        let width: CGFloat = 320
+        let height: CGFloat = 64
         let p = NSPanel(
             contentRect: NSRect(x: 0, y: 0, width: width, height: height),
             styleMask: [.borderless, .nonactivatingPanel],
@@ -237,12 +257,16 @@ private final class UpdateToastController {
         )
         p.isOpaque = false
         p.backgroundColor = .clear
-        p.hasShadow = false
+        p.hasShadow = true
         p.level = .statusBar
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
 
         let hosting = NSHostingView(rootView: UpdateToastView(model: model))
         hosting.frame = NSRect(x: 0, y: 0, width: width, height: height)
+        hosting.wantsLayer = true
+        hosting.layer?.backgroundColor = NSColor.clear.cgColor
+        hosting.layer?.cornerRadius = 16
+        hosting.layer?.masksToBounds = true
         p.contentView = hosting
 
         self.panel = p
