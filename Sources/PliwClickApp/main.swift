@@ -1,4 +1,5 @@
 import AppKit
+import PliwClick
 
 MainActor.assumeIsolated {
     let app = NSApplication.shared

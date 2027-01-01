@@ -41,6 +41,7 @@ final class InputController {
     private var autoscrollEngine: AutoscrollEngine!
     private var drawOverlayController: DrawGestureOverlayController?
     private var hasStarted = false
+    private var hasObservedSystemEvents = false
 
     private static let kCenterButton = Int64(CGMouseButton.center.rawValue)
     private static let kEscapeKeyCode: Int64 = 53
@@ -67,7 +68,7 @@ final class InputController {
         observeSystemEvents()
 
         accessibilityMonitor.addListener { [weak self] trusted in
-            guard let self else { return }
+            guard let self, self.hasStarted else { return }
             if trusted {
                 _ = self.startEventTap()
             } else {
@@ -75,6 +76,23 @@ final class InputController {
                 self.stopEventTap()
             }
         }
+    }
+
+    @MainActor
+    func stop() {
+        guard hasStarted else { return }
+        hasStarted = false
+        logger.info("Stopping pliw-click input listeners")
+        restartTimer?.invalidate()
+        restartTimer = nil
+        releaseCursorLock()
+        cancelPendingDoubleClick()
+        drawRecognizer.reset()
+        drawOverlayController?.hide()
+        autoscrollEngine?.forceStop()
+        stopMultitouchDevices()
+        stopEventTap()
+        ioMonitor?.stop()
     }
 
     @MainActor
@@ -88,7 +106,7 @@ final class InputController {
         stopMultitouchDevices()
         stopEventTap()
 
-        guard isUserSessionActive else { return }
+        guard hasStarted, isUserSessionActive else { return }
 
         registerMultitouchDevices()
         if SystemPermissions.isAccessibilityGranted(prompt: false) {
@@ -98,7 +116,7 @@ final class InputController {
 
     func scheduleRestart(delay: TimeInterval, reason: String) {
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.isUserSessionActive else { return }
+            guard let self, self.hasStarted, self.isUserSessionActive else { return }
             logger.info("Scheduling restart (\(reason)) in \(delay)s")
             self.restartTimer?.invalidate()
             self.restartTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
@@ -811,6 +829,8 @@ final class InputController {
     // MARK: - System Lifecycle Resilience
 
     private func observeSystemEvents() {
+        guard !hasObservedSystemEvents else { return }
+        hasObservedSystemEvents = true
         let wsnc = NSWorkspace.shared.notificationCenter
 
         wsnc.addObserver(

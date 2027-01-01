@@ -131,6 +131,7 @@ public enum DrawQuickAction: String, CaseIterable, Codable, Sendable, Identifiab
     case screenshot
     case screenshotCopy
     case screenshotFullCopy
+    case togglePliwShelf
 
     public var id: String { rawValue }
 
@@ -150,6 +151,7 @@ public enum DrawQuickAction: String, CaseIterable, Codable, Sendable, Identifiab
         case .screenshot: return 21  // 4
         case .screenshotCopy: return 21     // 4
         case .screenshotFullCopy: return 20 // 3
+        case .togglePliwShelf: return 0
         }
     }
 
@@ -161,6 +163,8 @@ public enum DrawQuickAction: String, CaseIterable, Codable, Sendable, Identifiab
             return Self.maskCommand | Self.maskShift
         case .screenshotCopy, .screenshotFullCopy:
             return Self.maskControl | Self.maskCommand | Self.maskShift
+        case .togglePliwShelf:
+            return 0
         }
     }
 
@@ -176,6 +180,7 @@ public enum DrawQuickAction: String, CaseIterable, Codable, Sendable, Identifiab
         case .screenshot: return "camera.viewfinder"
         case .screenshotCopy: return "rectangle.dashed.and.paperclip"
         case .screenshotFullCopy: return "doc.on.clipboard.fill"
+        case .togglePliwShelf: return "tray.and.arrow.down.fill"
         }
     }
 
@@ -191,6 +196,7 @@ public enum DrawQuickAction: String, CaseIterable, Codable, Sendable, Identifiab
         case .screenshot: return L10n.t("จับภาพหน้าจอ (⌘⇧4)", "Screenshot (⌘⇧4)", lang: lang)
         case .screenshotCopy: return L10n.t("แคปบางส่วน → Copy (⌃⌘⇧4)", "Screenshot Area → Copy (⌃⌘⇧4)", lang: lang)
         case .screenshotFullCopy: return L10n.t("แคปทั้งจอ → Copy (⌃⌘⇧3)", "Screenshot Full → Copy (⌃⌘⇧3)", lang: lang)
+        case .togglePliwShelf: return L10n.t("เปิด/ปิด Pliw Shelf", "Toggle Pliw Shelf", lang: lang)
         }
     }
 
@@ -206,6 +212,7 @@ public enum DrawQuickAction: String, CaseIterable, Codable, Sendable, Identifiab
         case .screenshot: return L10n.t("แคปจอ", "Screenshot", lang: lang)
         case .screenshotCopy: return L10n.t("แคป → Copy", "Area Copy", lang: lang)
         case .screenshotFullCopy: return L10n.t("แคปทั้งจอ → Copy", "Full Copy", lang: lang)
+        case .togglePliwShelf: return "Pliw Shelf"
         }
     }
 }

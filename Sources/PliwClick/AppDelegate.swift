@@ -4,7 +4,10 @@ import SwiftUI
 import PliwClickCore
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
+public final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
+    public override init() {
+        super.init()
+    }
     private let config = PliwClickConfig.shared
     private let accessibilityMonitor = AccessibilityMonitor()
     private let overlayController = AutoscrollOverlayController()
@@ -19,7 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var globalEventMonitor: Any?
     private var localEventMonitor: Any?
 
-    func applicationDidFinishLaunching(_ notification: Notification) {
+    public func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
 
         setupStatusItem()
@@ -36,13 +39,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         updater.checkForUpdates(silent: true)
     }
 
-    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+    public func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         statusItem.isVisible = true
         openSettings()
         return true
     }
 
-    func applicationWillTerminate(_ notification: Notification) {
+    public func applicationWillTerminate(_ notification: Notification) {
         InputController.shared.releaseCursorLock()
     }
 
@@ -125,7 +128,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         removeEventMonitors()
     }
 
-    func popoverDidClose(_ notification: Notification) {
+    public func popoverDidClose(_ notification: Notification) {
         removeEventMonitors()
     }
 

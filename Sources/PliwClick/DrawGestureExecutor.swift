@@ -19,10 +19,14 @@ final class DrawGestureExecutor {
             openApplication(bundleIdentifier: bundleIdentifier, appPath: appPath, appName: appName)
 
         case .quickAction(let quick):
-            EdgeActionExecutor.shared.postKeyboardShortcut(
-                keyCode: quick.keyCode,
-                modifiers: quick.modifiers
-            )
+            if quick == .togglePliwShelf {
+                triggerPliwShelfToggle()
+            } else {
+                EdgeActionExecutor.shared.postKeyboardShortcut(
+                    keyCode: quick.keyCode,
+                    modifiers: quick.modifiers
+                )
+            }
 
         case .customShortcut(let shortcut):
             EdgeActionExecutor.shared.postKeyboardShortcut(
@@ -33,6 +37,17 @@ final class DrawGestureExecutor {
         case .insertText(let text):
             insertText(text)
         }
+    }
+
+    private func triggerPliwShelfToggle() {
+        let name = Notification.Name("com.local.pliw-shelf.togglePanel")
+        NotificationCenter.default.post(name: name, object: nil)
+        DistributedNotificationCenter.default().postNotificationName(
+            name,
+            object: nil,
+            userInfo: nil,
+            deliverImmediately: true
+        )
     }
 
     private func insertText(_ text: String) {

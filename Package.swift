@@ -9,11 +9,15 @@ let package = Package(
     products: [
         .executable(
             name: "pliw-click",
-            targets: ["PliwClick"]
+            targets: ["PliwClickApp"]
         ),
         .library(
             name: "PliwClickCore",
             targets: ["PliwClickCore"]
+        ),
+        .library(
+            name: "PliwClick",
+            targets: ["PliwClick"]
         )
     ],
     dependencies: [],
@@ -31,10 +35,19 @@ let package = Package(
                 .unsafeFlags(["-F/System/Library/PrivateFrameworks"])
             ]
         ),
-        .executableTarget(
+        .target(
             name: "PliwClick",
             dependencies: ["PliwClickCore"],
             path: "Sources/PliwClick",
+            linkerSettings: [
+                .linkedFramework("MultitouchSupport"),
+                .unsafeFlags(["-F/System/Library/PrivateFrameworks"])
+            ]
+        ),
+        .executableTarget(
+            name: "PliwClickApp",
+            dependencies: ["PliwClick"],
+            path: "Sources/PliwClickApp",
             linkerSettings: [
                 .linkedFramework("MultitouchSupport"),
                 .unsafeFlags(["-F/System/Library/PrivateFrameworks"])

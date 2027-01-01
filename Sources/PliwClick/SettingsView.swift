@@ -515,7 +515,18 @@ private struct AboutSettingsTab: View {
         VStack(spacing: 14) {
             Spacer()
 
-            if let icon = NSApp.applicationIconImage {
+            let resolvedIcon: NSImage? = {
+                if let url = Bundle(for: PliwPadRuntime.self).url(forResource: "AppIcon", withExtension: "icns"),
+                   let img = NSImage(contentsOf: url) {
+                    return img
+                }
+                if let url = Bundle.main.url(forResource: "PliwPad", withExtension: "icns", subdirectory: "ModuleIcons"),
+                   let img = NSImage(contentsOf: url) {
+                    return img
+                }
+                return NSApp.applicationIconImage
+            }()
+            if let icon = resolvedIcon {
                 Image(nsImage: icon)
                     .resizable()
                     .interpolation(.high)
