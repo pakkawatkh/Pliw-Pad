@@ -243,4 +243,115 @@ final class DrawGestureRecognizerTests: XCTestCase {
         XCTAssertEqual(DrawQuickAction.screenshotFullCopy.keyCode, 20)
         XCTAssertEqual(DrawQuickAction.screenshotFullCopy.modifiers, expectedCopyMods)
     }
+
+    func testMultiFingerDrawDistinguishesSameShapeAcrossFingerCounts() {
+        let oneFingerC = DrawGestureBinding(
+            name: "C-1F",
+            fingerCount: 1,
+            templatePoints: DrawGestureTemplates.letterC,
+            action: .quickAction(.copy)
+        )
+        let twoFingerC = DrawGestureBinding(
+            name: "C-2F",
+            fingerCount: 2,
+            templatePoints: DrawGestureTemplates.letterC,
+            action: .quickAction(.togglePliwShelf)
+        )
+        let threeFingerC = DrawGestureBinding(
+            name: "C-3F",
+            fingerCount: 3,
+            templatePoints: DrawGestureTemplates.letterC,
+            action: .quickAction(.paste)
+        )
+        let config = ConfigSnapshot(
+            isEnabled: true,
+            drawGesturesEnabled: true,
+            drawTriggerModifier: .control,
+            drawMinScore: 0.72,
+            drawBindings: [oneFingerC, twoFingerC, threeFingerC]
+        )
+
+        let recognizer = DrawGestureRecognizer()
+        let baseFrames = scaleAndOffset(DrawGestureTemplates.letterC)
+
+        // Staggered landing: 1st finger lands before 2nd finger
+        _ = recognizer.processFrame(
+            touches: [baseFrames[0]],
+            isModifierHeld: true,
+            timestamp: 0.0,
+            config: config
+        )
+
+        var sawTwoFingerDrawing = false
+        for (idx, pt) in baseFrames.enumerated() {
+            let pair = [
+                NormalizedTouchPoint(x: pt.x - 0.03, y: pt.y),
+                NormalizedTouchPoint(x: pt.x + 0.03, y: pt.y)
+            ]
+            let res = recognizer.processFrame(
+                touches: pair,
+                isModifierHeld: true,
+                timestamp: Double(idx + 1) * 0.016,
+                config: config
+            )
+            if res.isDrawingActive {
+                sawTwoFingerDrawing = true
+                XCTAssertEqual(res.fingerCount, 2)
+                XCTAssertTrue(res.shouldSuppressPointer)
+            }
+        }
+        XCTAssertTrue(sawTwoFingerDrawing)
+
+        // Staggered lift: 1 finger lifts first -> should immediately trigger 2F binding
+        let liftOne = recognizer.processFrame(
+            touches: [baseFrames.last!],
+            isModifierHeld: true,
+            timestamp: 1.0,
+            config: config
+        )
+        XCTAssertEqual(liftOne.triggeredMatch?.binding.name, "C-2F")
+
+        // Trailing 1 finger stays cancelled until all fingers lift
+        let trailing = recognizer.processFrame(
+            touches: [NormalizedTouchPoint(x: 0.8, y: 0.8)],
+            isModifierHeld: true,
+            timestamp: 1.02,
+            config: config
+        )
+        XCTAssertFalse(trailing.isDrawingActive)
+        XCTAssertNil(trailing.triggeredMatch)
+
+        // All fingers lift -> back to idle; now test 3-finger C
+        _ = recognizer.processFrame(touches: [], isModifierHeld: true, timestamp: 1.05, config: config)
+        for (idx, pt) in baseFrames.enumerated() {
+            let trio = [
+                NormalizedTouchPoint(x: pt.x - 0.04, y: pt.y),
+                NormalizedTouchPoint(x: pt.x, y: pt.y + 0.02),
+                NormalizedTouchPoint(x: pt.x + 0.04, y: pt.y)
+            ]
+            _ = recognizer.processFrame(
+                touches: trio,
+                isModifierHeld: true,
+                timestamp: 1.1 + Double(idx) * 0.016,
+                config: config
+            )
+        }
+        let finish3F = recognizer.processFrame(touches: [], isModifierHeld: true, timestamp: 2.0, config: config)
+        XCTAssertEqual(finish3F.triggeredMatch?.binding.name, "C-3F")
+    }
+
+    func testLegacyBindingJSONWithoutFingerCountDefaultsToOne() throws {
+        let json = """
+        {
+          "id": "A1B2C3D4-1001-4000-8000-000000000099",
+          "name": "Legacy",
+          "isEnabled": true,
+          "templatePoints": [{"x":0.1,"y":0.1},{"x":0.2,"y":0.2},{"x":0.3,"y":0.3},{"x":0.4,"y":0.4}],
+          "action": {"quickAction": {"_0": "copy"}}
+        }
+        """
+        let decoded = try JSONDecoder().decode(DrawGestureBinding.self, from: Data(json.utf8))
+        XCTAssertEqual(decoded.fingerCount, 1)
+        XCTAssertEqual(decoded.name, "Legacy")
+    }
 }

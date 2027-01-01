@@ -269,6 +269,7 @@ public struct DrawGestureBinding: Codable, Sendable, Equatable, Identifiable {
     public var id: UUID
     public var name: String
     public var isEnabled: Bool
+    public var fingerCount: Int
     public var templatePoints: [GesturePoint]
     public var action: DrawGestureAction
 
@@ -276,14 +277,31 @@ public struct DrawGestureBinding: Codable, Sendable, Equatable, Identifiable {
         id: UUID = UUID(),
         name: String,
         isEnabled: Bool = true,
+        fingerCount: Int = 1,
         templatePoints: [GesturePoint],
         action: DrawGestureAction
     ) {
         self.id = id
         self.name = name
         self.isEnabled = isEnabled
+        self.fingerCount = min(max(fingerCount, 1), 3)
         self.templatePoints = templatePoints
         self.action = action
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, isEnabled, fingerCount, templatePoints, action
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try container.decode(UUID.self, forKey: .id)
+        self.name = try container.decode(String.self, forKey: .name)
+        self.isEnabled = try container.decode(Bool.self, forKey: .isEnabled)
+        let rawFingers = try container.decodeIfPresent(Int.self, forKey: .fingerCount) ?? 1
+        self.fingerCount = min(max(rawFingers, 1), 3)
+        self.templatePoints = try container.decode([GesturePoint].self, forKey: .templatePoints)
+        self.action = try container.decode(DrawGestureAction.self, forKey: .action)
     }
 
     public static let defaults: [DrawGestureBinding] = [

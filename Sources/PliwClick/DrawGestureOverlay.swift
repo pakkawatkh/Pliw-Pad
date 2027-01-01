@@ -13,6 +13,7 @@ final class DrawGestureOverlayModel: ObservableObject {
     @Published var isVisible: Bool = false
     @Published var mode: Mode = .drawing
     @Published var points: [GesturePoint] = []
+    @Published var fingerCount: Int = 1
     @Published var appIcon: NSImage? = nil
     @Published var systemImage: String = "command"
 }
@@ -22,6 +23,14 @@ private struct DrawGestureOverlayView: View {
 
     private let panelWidth: CGFloat = 280
     private let panelHeight: CGFloat = 190
+
+    private var strokeColor: Color {
+        switch model.fingerCount {
+        case 2: return Color(red: 0.42, green: 0.90, blue: 1.0).opacity(0.95)
+        case 3: return Color(red: 0.78, green: 0.62, blue: 1.0).opacity(0.95)
+        default: return Color.white.opacity(0.92)
+        }
+    }
 
     var body: some View {
         ZStack {
@@ -62,14 +71,26 @@ private struct DrawGestureOverlayView: View {
                         style: StrokeStyle(lineWidth: 6.0, lineCap: .round, lineJoin: .round)
                     )
 
-                    // Clean crisp white-tinted stroke floating freely with zero box/frame
+                    // Clean crisp tinted stroke floating freely with zero box/frame
                     context.stroke(
                         path,
-                        with: .color(Color.white.opacity(0.92)),
+                        with: .color(strokeColor),
                         style: StrokeStyle(lineWidth: 3.4, lineCap: .round, lineJoin: .round)
                     )
                 }
                 .frame(width: panelWidth, height: panelHeight)
+                .overlay(alignment: .bottom) {
+                    if model.fingerCount >= 2 {
+                        Text("\(model.fingerCount)F")
+                            .font(.system(size: 11, weight: .bold, design: .rounded))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 2.5)
+                            .background(Color.black.opacity(0.55))
+                            .clipShape(Capsule())
+                            .padding(.bottom, 6)
+                    }
+                }
                 .opacity(model.mode == .noMatch ? 0.0 : 1.0)
                 .animation(.easeOut(duration: 0.22), value: model.mode)
             } else if model.mode == .matched {
@@ -104,13 +125,19 @@ final class DrawGestureOverlayController {
     private var panel: NSPanel?
     private var dismissWorkItem: DispatchWorkItem?
 
-    func updateDrawing(points: [GesturePoint], previewMatch: DrawGestureMatch?, lang: AppLanguage) {
+    func updateDrawing(
+        points: [GesturePoint],
+        fingerCount: Int = 1,
+        previewMatch: DrawGestureMatch?,
+        lang: AppLanguage
+    ) {
         _ = previewMatch
         _ = lang
         cancelDismiss()
 
         model.mode = .drawing
         model.points = points
+        model.fingerCount = max(1, fingerCount)
         model.appIcon = nil
 
         showPanelOnCursorScreen()

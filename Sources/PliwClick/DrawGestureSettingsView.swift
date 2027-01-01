@@ -7,8 +7,16 @@ struct DrawGestureSettingsTab: View {
     @ObservedObject var config: PliwClickConfig
     @State private var showRecorderSheet = false
     @State private var editingBinding: DrawGestureBinding? = nil
+    @State private var fingerFilter: Int = 0 // 0 = All, 1/2/3 = specific finger count
 
     private var lang: AppLanguage { config.language }
+
+    private var filteredBindings: [DrawGestureBinding] {
+        if fingerFilter == 0 {
+            return config.drawBindings
+        }
+        return config.drawBindings.filter { $0.fingerCount == fingerFilter }
+    }
 
     var body: some View {
         Form {
@@ -19,8 +27,8 @@ struct DrawGestureSettingsTab: View {
                 )
 
                 Text(L10n.t(
-                    "กดปุ่มที่เลือกค้างไว้ แล้วลาก 1 นิ้ววาดรูปทรงบนแทร็กแพดเพื่อเปิดแอปหรือรันคีย์ลัด กด Esc เพื่อยกเลิก",
-                    "Hold the trigger modifier and slide 1 finger on the trackpad to open apps or trigger shortcuts. Press Esc to cancel.",
+                    "กดปุ่มที่เลือกค้างไว้ แล้วลาก 1–3 นิ้ววาดรูปทรงบนแทร็กแพดเพื่อเปิดแอปหรือรันคีย์ลัด (ใช้รูปทรงเดิมแยกตามจำนวนนิ้วได้) กด Esc เพื่อยกเลิก",
+                    "Hold the trigger modifier and slide 1–3 fingers on the trackpad to open apps or trigger shortcuts (same shape can map to different actions per finger count). Press Esc to cancel.",
                     lang: lang
                 ))
                 .font(.caption)
@@ -63,17 +71,28 @@ struct DrawGestureSettingsTab: View {
             .disabled(!config.drawGesturesEnabled)
 
             Section {
-                if config.drawBindings.isEmpty {
-                    Text(L10n.t("ยังไม่มีรูปทรงที่ตั้งค่าไว้", "No gestures configured yet.", lang: lang))
+                Picker(L10n.t("กรองตามจำนวนนิ้ว", "Filter by Fingers", lang: lang), selection: $fingerFilter) {
+                    Text(L10n.t("ทั้งหมด", "All", lang: lang)).tag(0)
+                    Text(L10n.t("1 นิ้ว", "1 Finger", lang: lang)).tag(1)
+                    Text(L10n.t("2 นิ้ว", "2 Fingers", lang: lang)).tag(2)
+                    Text(L10n.t("3 นิ้ว", "3 Fingers", lang: lang)).tag(3)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+
+                if filteredBindings.isEmpty {
+                    Text(L10n.t("ยังไม่มีรูปทรงที่ตั้งค่าไว้ในหมวดนี้", "No gestures configured for this finger count yet.", lang: lang))
                         .font(.caption)
                         .foregroundColor(.secondary)
                 } else {
-                    ForEach(Array(config.drawBindings.enumerated()), id: \.element.id) { index, binding in
+                    ForEach(filteredBindings) { binding in
                         DrawGestureRow(
                             binding: binding,
                             lang: lang,
                             onToggle: { enabled in
-                                config.drawBindings[index].isEnabled = enabled
+                                if let idx = config.drawBindings.firstIndex(where: { $0.id == binding.id }) {
+                                    config.drawBindings[idx].isEnabled = enabled
+                                }
                             },
                             onEdit: {
                                 editingBinding = binding
@@ -86,7 +105,7 @@ struct DrawGestureSettingsTab: View {
                 }
             } header: {
                 HStack {
-                    Text(L10n.t("รายการรูปทรง (\(config.drawBindings.count))", "Configured Gestures (\(config.drawBindings.count))", lang: lang))
+                    Text(L10n.t("รายการรูปทรง (\(filteredBindings.count)/\(config.drawBindings.count))", "Configured Gestures (\(filteredBindings.count)/\(config.drawBindings.count))", lang: lang))
                     Spacer()
                     Button {
                         showRecorderSheet = true
@@ -107,6 +126,7 @@ struct DrawGestureSettingsTab: View {
         .sheet(isPresented: $showRecorderSheet) {
             DrawGestureEditorSheet(
                 existing: nil,
+                defaultFingerCount: fingerFilter == 0 ? 1 : fingerFilter,
                 lang: lang,
                 onSave: { newBinding in
                     config.drawBindings.append(newBinding)
@@ -116,6 +136,7 @@ struct DrawGestureSettingsTab: View {
         .sheet(item: $editingBinding) { item in
             DrawGestureEditorSheet(
                 existing: item,
+                defaultFingerCount: item.fingerCount,
                 lang: lang,
                 onSave: { updated in
                     if let idx = config.drawBindings.firstIndex(where: { $0.id == updated.id }) {
@@ -309,6 +330,12 @@ private struct DrawGestureRow: View {
                 HStack(spacing: 6) {
                     Text(binding.name)
                         .font(.system(.body, design: .rounded).weight(.semibold))
+                    Text("\(binding.fingerCount)F")
+                        .font(.system(size: 10, weight: .bold, design: .rounded))
+                        .foregroundColor(fingerBadgeColor)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1.5)
+                        .background(Capsule().fill(fingerBadgeColor.opacity(0.15)))
                     if !binding.isEnabled {
                         Text(L10n.t("ปิด", "Off", lang: lang))
                             .font(.caption2)
@@ -352,6 +379,14 @@ private struct DrawGestureRow: View {
             .help(L10n.t("ลบรูปทรง", "Delete Gesture", lang: lang))
         }
         .padding(.vertical, 2)
+    }
+
+    private var fingerBadgeColor: Color {
+        switch binding.fingerCount {
+        case 2: return .teal
+        case 3: return .purple
+        default: return .accentColor
+        }
     }
 
     @ViewBuilder
@@ -432,10 +467,12 @@ private struct DrawGestureEditorSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     let existing: DrawGestureBinding?
+    var defaultFingerCount: Int = 1
     let lang: AppLanguage
     let onSave: (DrawGestureBinding) -> Void
 
     @State private var name: String = ""
+    @State private var fingerCount: Int = 1
     @State private var recordedPoints: [GesturePoint] = []
     @State private var actionKind: Int = 0
     @State private var appBundleID: String = "com.apple.Safari"
@@ -490,6 +527,13 @@ private struct DrawGestureEditorSheet: View {
                         text: $name
                     )
                     .textFieldStyle(.roundedBorder)
+
+                    Picker(L10n.t("จำนวนนิ้วที่ใช้ลากวาด", "Fingers", lang: lang), selection: $fingerCount) {
+                        Text(L10n.t("1 นิ้ว", "1 Finger", lang: lang)).tag(1)
+                        Text(L10n.t("2 นิ้ว", "2 Fingers", lang: lang)).tag(2)
+                        Text(L10n.t("3 นิ้ว", "3 Fingers", lang: lang)).tag(3)
+                    }
+                    .pickerStyle(.segmented)
 
                     Picker(L10n.t("ประเภทคำสั่ง", "Action Type", lang: lang), selection: $actionKind) {
                         Text(L10n.t("เปิดแอป", "App", lang: lang)).tag(0)
@@ -583,10 +627,11 @@ private struct DrawGestureEditorSheet: View {
             }
         }
         .padding(18)
-        .frame(width: 520, height: 285)
+        .frame(width: 520, height: 320)
         .onAppear {
             if let existing {
                 name = existing.name
+                fingerCount = existing.fingerCount
                 recordedPoints = existing.templatePoints
                 actionKind = existing.action.kindIndex
                 switch existing.action {
@@ -601,6 +646,8 @@ private struct DrawGestureEditorSheet: View {
                 case .insertText(let text):
                     textSnippet = text
                 }
+            } else {
+                fingerCount = defaultFingerCount
             }
         }
     }
@@ -633,6 +680,7 @@ private struct DrawGestureEditorSheet: View {
             id: existing?.id ?? UUID(),
             name: trimmedName,
             isEnabled: existing?.isEnabled ?? true,
+            fingerCount: fingerCount,
             templatePoints: recordedPoints,
             action: action
         )

@@ -281,8 +281,14 @@ final class InputController {
             updateCursorLock(shouldLock: true, anchorPoint: capturedAnchor)
             let livePts = drawResult.livePoints
             let preview = drawResult.previewMatch
+            let activeFingers = drawResult.fingerCount
             DispatchQueue.main.async { [weak self] in
-                self?.drawOverlayController?.updateDrawing(points: livePts, previewMatch: preview, lang: lang)
+                self?.drawOverlayController?.updateDrawing(
+                    points: livePts,
+                    fingerCount: activeFingers,
+                    previewMatch: preview,
+                    lang: lang
+                )
             }
             return
         }

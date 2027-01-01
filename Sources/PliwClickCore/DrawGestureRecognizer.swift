@@ -13,6 +13,7 @@ public struct DrawGestureMatch: Equatable, Sendable {
 public struct DrawGestureFrameResult: Equatable, Sendable {
     public let isDrawingActive: Bool
     public let shouldSuppressPointer: Bool
+    public let fingerCount: Int
     public let livePoints: [GesturePoint]
     public let previewMatch: DrawGestureMatch?
     public let triggeredMatch: DrawGestureMatch?
@@ -21,6 +22,7 @@ public struct DrawGestureFrameResult: Equatable, Sendable {
     public init(
         isDrawingActive: Bool,
         shouldSuppressPointer: Bool,
+        fingerCount: Int = 0,
         livePoints: [GesturePoint],
         previewMatch: DrawGestureMatch? = nil,
         triggeredMatch: DrawGestureMatch? = nil,
@@ -28,6 +30,7 @@ public struct DrawGestureFrameResult: Equatable, Sendable {
     ) {
         self.isDrawingActive = isDrawingActive
         self.shouldSuppressPointer = shouldSuppressPointer
+        self.fingerCount = fingerCount
         self.livePoints = livePoints
         self.previewMatch = previewMatch
         self.triggeredMatch = triggeredMatch
@@ -37,6 +40,7 @@ public struct DrawGestureFrameResult: Equatable, Sendable {
     public static let idle = DrawGestureFrameResult(
         isDrawingActive: false,
         shouldSuppressPointer: false,
+        fingerCount: 0,
         livePoints: []
     )
 }
@@ -47,8 +51,8 @@ public struct DrawGestureFrameResult: Equatable, Sendable {
 public final class DrawGestureRecognizer {
     private enum State {
         case idle
-        case candidate(anchor: GesturePoint, points: [GesturePoint])
-        case drawing(points: [GesturePoint])
+        case candidate(anchor: GesturePoint, points: [GesturePoint], fingerCount: Int)
+        case drawing(points: [GesturePoint], fingerCount: Int)
         case cancelled
     }
 
@@ -91,78 +95,109 @@ public final class DrawGestureRecognizer {
 
         // Release modifier: finalize if currently drawing
         if !isModifierHeld {
-            return finalizeIfDrawing(config: config)
+            return finalizeIfDrawing(config: config, fingersStillDown: false)
         }
 
-        // Cancel if user places 2+ fingers (e.g. Control + 2-finger scroll zoom or 3-finger click)
-        if touches.count > 1 {
-            state = .cancelled
-            return .idle
+        // Filter out palm-sized contacts when edge palm rejection is enabled
+        let activeTouches: [NormalizedTouchPoint]
+        if config.edgePalmRejectionEnabled {
+            activeTouches = touches.filter { !config.edgePalmRejectionLevel.isLikelyPalm($0) }
+        } else {
+            activeTouches = touches
         }
 
-        // All fingers lifted: finalize if currently drawing
-        guard let touch = touches.first else {
-            return finalizeIfDrawing(config: config)
-        }
-
-        // Ignore palm-sized contacts when edge palm rejection is enabled
-        if config.edgePalmRejectionEnabled && config.edgePalmRejectionLevel.isLikelyPalm(touch) {
+        // All valid fingers lifted: finalize if currently drawing, otherwise reset to idle
+        guard !activeTouches.isEmpty else {
             if case .drawing = state {
-                return finalizeIfDrawing(config: config)
+                return finalizeIfDrawing(config: config, fingersStillDown: false)
             }
-            state = .cancelled
+            state = .idle
             return .idle
         }
 
-        let point = GesturePoint(x: touch.x, y: touch.y)
+        let count = activeTouches.count
+        let supportedCounts = Self.supportedFingerCounts(in: config)
+        let maxSupported = supportedCounts.max() ?? 1
+        let point = Self.touchCentroid(activeTouches)
 
         switch state {
         case .cancelled:
             return .idle
 
         case .idle:
-            state = .candidate(anchor: point, points: [point])
+            if count > maxSupported {
+                state = .cancelled
+                return .idle
+            }
+            state = .candidate(anchor: point, points: [point], fingerCount: count)
             return .idle
 
-        case .candidate(let anchor, var points):
+        case .candidate(let anchor, var points, let currentCount):
+            if count > maxSupported {
+                state = .cancelled
+                return .idle
+            }
+            if count > currentCount {
+                // Additional finger landed during initial placement: upgrade finger count cleanly
+                state = .candidate(anchor: point, points: [point], fingerCount: count)
+                return .idle
+            }
+            if count < currentCount {
+                state = .cancelled
+                return .idle
+            }
             if let last = points.last, last.distance(to: point) >= minPointSpacing {
                 points.append(point)
             }
             let moved = Self.pathLength(points)
             if moved >= activationThreshold || anchor.distance(to: point) >= activationThreshold {
-                state = .drawing(points: points)
-                let preview = matchIfLongEnough(points: points, config: config)
+                guard supportedCounts.contains(count) else {
+                    state = .cancelled
+                    return .idle
+                }
+                state = .drawing(points: points, fingerCount: count)
+                let preview = matchIfLongEnough(points: points, fingerCount: count, config: config)
                 return DrawGestureFrameResult(
                     isDrawingActive: true,
                     shouldSuppressPointer: true,
+                    fingerCount: count,
                     livePoints: points,
                     previewMatch: preview
                 )
             }
-            state = .candidate(anchor: anchor, points: points)
+            state = .candidate(anchor: anchor, points: points, fingerCount: currentCount)
             return .idle
 
-        case .drawing(var points):
+        case .drawing(var points, let lockedCount):
+            if count < lockedCount {
+                // Finger lifted at end of multi-finger stroke: finalize immediately and wait for remaining fingers to lift
+                return finalizeIfDrawing(config: config, fingersStillDown: true)
+            }
+            if count > lockedCount {
+                state = .cancelled
+                return .idle
+            }
             if let last = points.last, last.distance(to: point) >= minPointSpacing {
                 points.append(point)
             }
-            state = .drawing(points: points)
-            let preview = matchIfLongEnough(points: points, config: config)
+            state = .drawing(points: points, fingerCount: lockedCount)
+            let preview = matchIfLongEnough(points: points, fingerCount: lockedCount, config: config)
             return DrawGestureFrameResult(
                 isDrawingActive: true,
                 shouldSuppressPointer: true,
+                fingerCount: lockedCount,
                 livePoints: points,
                 previewMatch: preview
             )
         }
     }
 
-    private func finalizeIfDrawing(config: ConfigSnapshot) -> DrawGestureFrameResult {
-        guard case .drawing(let points) = state else {
-            state = .idle
+    private func finalizeIfDrawing(config: ConfigSnapshot, fingersStillDown: Bool) -> DrawGestureFrameResult {
+        guard case .drawing(let points, let fingerCount) = state else {
+            state = fingersStillDown ? .cancelled : .idle
             return .idle
         }
-        state = .idle
+        state = fingersStillDown ? .cancelled : .idle
 
         guard Self.pathLength(points) >= minMatchPathLength else {
             return .idle
@@ -171,11 +206,13 @@ public final class DrawGestureRecognizer {
         if let match = Self.bestMatch(
             points: points,
             bindings: config.drawBindings,
-            minScore: config.drawMinScore
+            minScore: config.drawMinScore,
+            fingerCount: fingerCount
         ) {
             return DrawGestureFrameResult(
                 isDrawingActive: false,
                 shouldSuppressPointer: false,
+                fingerCount: fingerCount,
                 livePoints: points,
                 previewMatch: match,
                 triggeredMatch: match,
@@ -186,6 +223,7 @@ public final class DrawGestureRecognizer {
         return DrawGestureFrameResult(
             isDrawingActive: false,
             shouldSuppressPointer: false,
+            fingerCount: fingerCount,
             livePoints: points,
             previewMatch: nil,
             triggeredMatch: nil,
@@ -193,15 +231,39 @@ public final class DrawGestureRecognizer {
         )
     }
 
-    private func matchIfLongEnough(points: [GesturePoint], config: ConfigSnapshot) -> DrawGestureMatch? {
+    private func matchIfLongEnough(
+        points: [GesturePoint],
+        fingerCount: Int,
+        config: ConfigSnapshot
+    ) -> DrawGestureMatch? {
         guard Self.pathLength(points) >= minMatchPathLength else {
             return nil
         }
         return Self.bestMatch(
             points: points,
             bindings: config.drawBindings,
-            minScore: config.drawMinScore
+            minScore: config.drawMinScore,
+            fingerCount: fingerCount
         )
+    }
+
+    private static func supportedFingerCounts(in config: ConfigSnapshot) -> Set<Int> {
+        var counts = Set<Int>()
+        for binding in config.drawBindings where binding.isEnabled && binding.templatePoints.count >= 4 {
+            counts.insert(binding.fingerCount)
+        }
+        return counts
+    }
+
+    private static func touchCentroid(_ touches: [NormalizedTouchPoint]) -> GesturePoint {
+        var sx: Float = 0
+        var sy: Float = 0
+        for t in touches {
+            sx += t.x
+            sy += t.y
+        }
+        let inv = 1.0 / Float(touches.count)
+        return GesturePoint(x: sx * inv, y: sy * inv)
     }
 
     // MARK: - Unistroke Geometry
@@ -209,7 +271,8 @@ public final class DrawGestureRecognizer {
     public static func bestMatch(
         points: [GesturePoint],
         bindings: [DrawGestureBinding],
-        minScore: Float
+        minScore: Float,
+        fingerCount: Int = 1
     ) -> DrawGestureMatch? {
         guard points.count >= 4 else { return nil }
         let smoothed = smooth(points, passes: 2)
@@ -221,7 +284,7 @@ public final class DrawGestureRecognizer {
         var bestBinding: DrawGestureBinding?
         var bestDistance = Float.greatestFiniteMagnitude
 
-        for binding in bindings where binding.isEnabled && binding.templatePoints.count >= 4 {
+        for binding in bindings where binding.isEnabled && binding.fingerCount == fingerCount && binding.templatePoints.count >= 4 {
             let template = normalize(binding.templatePoints)
             guard template.count == candidate.count else { continue }
 
